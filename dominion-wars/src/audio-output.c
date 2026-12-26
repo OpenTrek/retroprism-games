@@ -1,4 +1,4 @@
-// El mezclador i386 entrega PCM estéreo a SDL2 del sistema (x86-64).
+// The i386 mixer sends stereo PCM to the system SDL2 library on x86-64.
 #include <SDL2/SDL.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -9,7 +9,7 @@ int main(void){
     SDL_AudioSpec spec={.freq=44100,.format=AUDIO_S16LSB,.channels=2,.samples=512};
     SDL_AudioDeviceID dev=SDL_OpenAudioDevice(NULL,0,&spec,NULL,0);
     if(!dev)goto fail;
-    fprintf(stderr,"Salida SDL2: %s, 44100 Hz, estéreo\n",SDL_GetCurrentAudioDriver());
+    fprintf(stderr,"SDL2 output: %s, 44100 Hz, stereo\n",SDL_GetCurrentAudioDriver());
     SDL_PauseAudioDevice(dev,0);
     for(;;){
         unsigned char buf[2048];
@@ -31,7 +31,7 @@ done:
     SDL_Quit();
     return 0;
 fail:
-    fprintf(stderr,"No se pudo reproducir el audio: %s\n",SDL_GetError());
+    fprintf(stderr,"Audio playback failed: %s\n",SDL_GetError());
     SDL_Quit();
     return 1;
 }

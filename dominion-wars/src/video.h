@@ -46,7 +46,7 @@ static void present(Surf *s){
     if(s->w==800&&s->h==600){if(gpu){flushBatch();swapGPU(s->pixels);}else display(s->pixels);}
     if(trace && frames%60==0)LOG("Cuadro %u %p estado %u\n",frames,s,V(0x4c99f8));
     frames++;
-    // Limitar a 60 Hz sin sumar una pausa fija al tiempo de dibujo.
+    // Limit the frame rate to 60 Hz while accounting for rendering time.
     static Q last;
     Q elapsed=usec()-last;
     if(elapsed<16667)usleep(16667-elapsed);

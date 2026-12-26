@@ -1,5 +1,5 @@
-// Emulación de las operaciones de geometría fija usadas por QUANTUM.
-// Matrices en orden de filas. El juego usa coordenadas del orden de 500000.
+// Emulate the fixed-function geometry operations used by QUANTUM.
+// Matrices use row-major order. Game coordinates can reach about 500,000.
 typedef struct {float x,y,z,q; U color,spec;float u,v;} TL;
 typedef struct {float x,y,z,w;} Clip;
 typedef struct {U size,x,y,w,h;float left,top,width,height,z0,z1;} Viewport;
@@ -27,7 +27,7 @@ static Clip project(const float *xyz){
     }
     float p[4];
     for(int i=0;i<4;i++)p[i]=xyz[0]*combined.m[0][i]+xyz[1]*combined.m[1][i]+xyz[2]*combined.m[2][i]+combined.m[3][i];
-    // Extender el campo horizontal de la cámara 4:3 para una salida 16:9.
+    // Extend the horizontal field of view from 4:3 to 16:9.
     if(gpuScene() && view.w==800 && view.h==446)p[0]*=.75f;
     return (Clip){p[0],p[1],p[2],p[3]};
 }

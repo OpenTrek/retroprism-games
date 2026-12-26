@@ -3,7 +3,7 @@ import pathlib, hashlib, struct, sys, re
 path=pathlib.Path(sys.argv[1])
 data=path.read_bytes()
 if hashlib.sha256(data).hexdigest()!='62eb159f40ce580308130dd223abf12a1ef9a00c2bd93b76abeff1fc1044cb25':
-    raise SystemExit('Se requiere la edición 1.01 USA del CD')
+    raise SystemExit('The USA 1.01 CD release is required')
 def word(p): return struct.unpack_from('<I',data,p)[0]
 def string(p):return data[p:data.index(b'\0',p)].decode('ascii')
 imports={}
@@ -57,7 +57,7 @@ with open('api.h','w') as o:
     print('};',file=o)
 emit('.section .note.GNU-stack,"",@progbits')
 # Number of words on the stack including the COM receiver.
-# Las dos últimas tablas corresponden a IDirectSound y a IDirectSoundBuffer.
+# The last two tables describe IDirectSound and IDirectSoundBuffer.
 for k,counts in enumerate(["3111454355132322222134343113","311226463343322232232223152123322623222354221","311333335541","311322243112223246222333333368226866633442","311222532323422422237","311332","311223","31141823","311322","31142331222","311234222238422222151"]):
     handler="sound" if k>=9 else "graphics"
     emit(f'.section .rodata\n.global table{k}\ntable{k}:')

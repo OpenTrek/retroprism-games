@@ -1,4 +1,4 @@
-// Salida RGB565, como la superficie original del juego.
+// Match the original RGB565 game surface.
 static float depth[800*600];
 static Surf *tex;
 static U stageState[32];
@@ -57,7 +57,7 @@ static inline void pix(int k,float z,float u,float v,U color){
     if(tex){
         int x=texel(u,tex->w,stageState[13]),y=texel(v,tex->h,stageState[14]);
         p=tex->pixels[y*tex->w+x];
-        // La interfaz táctica compone marcadores y marcos con el índice transparente.
+        // The tactical interface uses a transparent index for markers and frames.
         if((state[41] || (!state[7] && tex->keyed)) && p==tex->key)return;
         if(tex->pf[5]==0x3e0)p=((p&0x7fe0)<<1)|(p&31);
         if((color&0xffffff)!=0xffffff){
@@ -116,8 +116,8 @@ static void triangle(TL a,TL b,TL c){
         }
     }
 }
-// Recorte en coordenadas homogéneas. Los VB ya transformados guardan 1/w.
-// Intersectar en z=0 antes de dividir evita agujeros al atravesar la cámara.
+// Clip in homogeneous coordinates. Transformed vertex buffers store 1/w.
+// Intersect at z=0 before dividing to avoid holes at the camera plane.
 static void clippedTriangle(TL a,TL b,TL c){
     if(a.q>0 && b.q>0 && c.q>0){
         triangle(a,b,c);

@@ -90,8 +90,8 @@ static U pollmsg(U *m,U remove){
         }
     }
     if(!type)return 0;
-    // El juego recentra el puntero. Compensar los desplazamientos pendientes
-    // sin mover el puntero físico de X11.
+    // The game recenters the pointer. Compensate for pending motion
+    // without moving the physical X11 pointer.
     if(type>=512 && type<=518){
         int oldx=*(short*)0x5ed71c+*(short*)0xaaf662;
         int oldy=*(short*)0x5ed71e + *(short*)0xaaf660;

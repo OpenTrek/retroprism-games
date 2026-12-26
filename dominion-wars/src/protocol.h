@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-// No punteros por el socket. Todos los campos son iguales en i386 y x86-64.
+// Never send pointers over the socket. Field layouts must match on i386 and x86-64.
 enum { UPLOAD=1, CLEAR, DRAW, SWAP, MENU };
 typedef struct {
     uint32_t op, id, flags, count;

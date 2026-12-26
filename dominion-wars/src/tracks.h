@@ -1,5 +1,5 @@
-// Los recursos BIKi de 4x4 son pistas de audio del CD. El juego se encarga
-// de elegirlas, regular su volumen, pausarlas y decidir si deben repetirse.
+// The 4x4 BIKi resources are audio tracks from the CD. The game selects
+// tracks and controls their volume, pause state and looping.
 typedef struct {
     U width,height,total,current;
     Voice audio;

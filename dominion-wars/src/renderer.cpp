@@ -1,5 +1,7 @@
 #include "protocol.h"
+#include "visual/overlay.hpp"
 #include "visual/gl.hpp"
+#include "visual/post.hpp"
 #include "visual/mods.hpp"
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
@@ -36,23 +38,59 @@ static int keyCode(int key){
 }
 struct Draw {Packet cmd;unsigned offset,texture;};
 
-static void input(SDL_Window *win,bool mission,bool &filter){
+// QUANTUM sends no damage event. Accept a small additive sprite only
+// where its center overlaps a solid triangle at a similar perspective depth.
+static bool contact(const std::vector<Draw> &draws,const std::vector<Point> &v,
+                    float x,float y,float z){
+    for(const auto &d:draws){
+        auto &c=d.cmd;
+        if(c.op!=DRAW||c.w!=800||c.h!=446||!(c.flags&retro::gl::Depth)||
+           (c.flags&(retro::gl::Add|retro::gl::AlphaAdd|retro::gl::Lines)))continue;
+        for(unsigned i=0;i+2<c.count;i+=3){
+            const Point *p=&v[d.offset+i];
+            float ax=p[1].x-p->x,ay=p[1].y-p->y,bx=p[2].x-p->x,by=p[2].y-p->y;
+            float det=ax*by-bx*ay;
+            if(std::abs(det)<.0001f)continue;
+            float u=((x-p->x)*by-(y-p->y)*bx)/det;
+            float w=(ax*(y-p->y)-ay*(x-p->x))/det;
+            if(u<0||w<0||u+w>1)continue;
+            float depth=p->z+u*(p[1].z-p->z)+w*(p[2].z-p->z);
+            if(std::abs(depth-z)<.12f*(1-z))return true;
+        }
+    }
+    return false;
+}
+static void findFlash(retro::gl::PostProcess &post,const std::vector<Draw> &draws,
+                      const std::vector<Point> &points){
+    for(auto &d:draws){
+        auto &c=d.cmd;
+        if(c.op!=DRAW||c.w!=800||c.h!=446||!(c.flags&retro::gl::Add)||
+           (c.flags&retro::gl::Lines)||c.count>96||c.count%6)continue;
+        for(unsigned i=0;i<c.count;i+=6){
+            float x=0,y=0,z=0;
+            for(int j=0;j<6;j++){
+                auto &p=points[d.offset+i+j];
+                x+=p.x/6;y+=p.y/6;z+=p.z/6;
+            }
+            if(x>0&&x<800&&y>0&&y<446&&z>0&&z<1&&contact(draws,points,x,y,z)){
+                post.flare(x*W/800,H-y*H/600,z);
+                return;
+            }
+        }
+    }
+}
+
+static void input(SDL_Window *win,bool mission,retro::Overlay &overlay){
     int w,h;
     SDL_GetWindowSize(win,&w,&h);
     SDL_Event e;
     Input batch[128];
     uint32_t n=0;
     while(n<128 && SDL_PollEvent(&e)){
+        if(overlay.handle(e))continue;
         if(e.type==SDL_QUIT)batch[n++]={18,0,0,0};
         if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP){
             int key=keyCode(e.key.keysym.sym);
-            if(key==112){
-                if(e.type==SDL_KEYDOWN&&!e.key.repeat){
-                    filter=!filter;
-                    fprintf(stderr,"Filtro 3D %s\n",filter?"activo":"inactivo");
-                }
-                continue;
-            }
             if(key)batch[n++]={e.type==SDL_KEYDOWN?256:257,key,SDL_GetScancodeFromKey(e.key.keysym.sym),0};
         }
         if(e.type==SDL_MOUSEMOTION||e.type==SDL_MOUSEBUTTONDOWN||e.type==SDL_MOUSEBUTTONUP){
@@ -90,7 +128,8 @@ static void run(SDL_Window *win){
     if(w!=W||h!=H)throw std::runtime_error("El framebuffer debe medir 1920x1080");
     SDL_GL_SetSwapInterval(0);
     fprintf(stderr,"RetroPrism GL %s (%d) %s %dx%d\n",glGetString(GL_VERSION),ctx.version,ctx.device.c_str(),w,h);
-    bool filter=getenv("DW_DETAIL")!=nullptr;
+    retro::Overlay overlay(ctx,getenv("DW_DETAIL")?retro::gl::Detail:0u,getenv("DW_STATS"));
+    std::unique_ptr<retro::gl::PostProcess> post;
     retro::Mods mods;
     int ready=1;
     reply(&ready,4);
@@ -136,6 +175,8 @@ static void run(SDL_Window *win){
             draws.push_back({p,off,p.op==DRAW&&p.id?textures.at(p.id):0});
         }else if(p.op==SWAP){
 
+            overlay.begin();
+            unsigned calls=p.flags?2:1,triangles=calls*2;
             glDisable(GL_SCISSOR_TEST);
             glDepthMask(GL_TRUE);
             glClearColor(0,0,0,1);
@@ -151,17 +192,48 @@ static void run(SDL_Window *win){
                 if(!frame)start=SDL_GetPerformanceCounter();
                 ++frame;
                 canvas.begin(vertices.data(),vertices.size(),800,600);
+                bool processing=false,geometry=false,emitted=false,finished=false;
+                auto composite=[&]{
+                    if(!processing)return;
+                    if(overlay.post()&(retro::gl::Shield|retro::gl::Sparks|retro::gl::Light))
+                        findFlash(*post,draws,vertices);
+                    auto mask=post->finish(overlay.post(),overlay.previewHit(),emitted);
+                    overlay.appliedPost(mask);
+                    calls+=2+bool(mask&retro::gl::Sparks);
+                    triangles+=2;
+                    processing=false;
+                    finished=true;
+                };
                 for(const Draw &d:draws){
                     auto &c=d.cmd;
                     bool world=c.w==800 && c.h==446;
+                    // World sky has no depth. The first 2D markers after
+                    // depth-tested geometry belong to the original interface.
+                    bool depth=c.op==DRAW && (c.flags&retro::gl::Depth);
+                    if(processing&&(!world||(geometry&&c.op==DRAW&&!depth)))composite();
+                    if(world&&!finished&&overlay.post()){
+                        if(!processing){
+                            if(!post)post=std::make_unique<retro::gl::PostProcess>(ctx,W,H,803);
+                            post->begin();
+                            processing=true;
+                        }
+                        geometry|=depth;
+                        emitted|=c.op==DRAW && (c.flags&(retro::gl::Add|retro::gl::AlphaAdd));
+                    }
                     region(c.x,c.y,c.w,c.h,world);
                     if(c.op==CLEAR){
                         glDepthMask(GL_TRUE);
                         glClearDepth(c.depth);
                         glClearColor(((c.id>>16)&255)/255.f,((c.id>>8)&255)/255.f,(c.id&255)/255.f,1);
                         glClear((c.flags&1?GL_COLOR_BUFFER_BIT:0)|(c.flags&2?GL_DEPTH_BUFFER_BIT:0));
-                    }else canvas.draw(d.offset,c.count,d.texture,c.flags | (filter&&world&&(c.flags&retro::gl::Depth)?retro::gl::Detail:0u));
+                    }else{
+                        ++calls;
+                        if(!(c.flags&retro::gl::Lines))triangles+=c.count/3;
+                        unsigned effects=world?overlay.modules(c.flags,d.texture):0u;
+                        canvas.draw(d.offset,c.count,d.texture,c.flags|effects);
+                    }
                 }
+                composite();
                 canvas.begin(quad,6,800,600);
                 region(0,0,800,414,true);
                 canvas.draw(0,6,textures.at(1),384);
@@ -173,6 +245,7 @@ static void run(SDL_Window *win){
                 }
             }
 
+            overlay.finish(canvas,W,H,calls,triangles);
             if(capture&&(frame==100||frame==300)){
                 std::vector<unsigned char> data(W*H*4);
                 ctx.readBGRA(data.data(),W,H);
@@ -182,8 +255,8 @@ static void run(SDL_Window *win){
                 SDL_FreeSurface(s);
             }
             if(auto err=glGetError()){fprintf(stderr,"GL error %x\n",err);throw std::runtime_error("GL");}
-            SDL_GL_SwapWindow(win);
-            input(win,p.flags,filter);
+            overlay.present(win);
+            input(win,p.flags,overlay);
             draws.clear();vertices.clear();
         }else throw std::runtime_error("protocolo");
     }

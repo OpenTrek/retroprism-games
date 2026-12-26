@@ -42,7 +42,7 @@ static int gpuScene(void){return gpu && V(0x4c99f8)==3;}
 static void sendPacket(Packet p){fwrite(&p,sizeof(p),1,gpu);}
 static void swapGPU(W *src){
     int battle=gpuScene();
-    // Los glifos QUANTUM se escriben directamente en la superficie RGB565.
+    // QUANTUM writes glyphs directly to the RGB565 surface.
     if(battle){
         sendPacket((Packet){.op=UPLOAD,.id=1,.w=800,.h=600,.count=0});
         fwrite(src,2,800*600,gpu);

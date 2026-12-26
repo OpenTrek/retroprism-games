@@ -1,4 +1,4 @@
-"""Preparar un ELF local desde la edición USA 1.01, sin modificar el BIN."""
+"""Build a local ELF from the USA 1.01 release and leave the BIN unchanged."""
 import hashlib
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 SHA = "d565feb5178dd96cc7f519f0df9283c56f62e7b51f8cb882ce678519ee8efccf"
-# Sectores ISO de esta edición concreta (pista MODE2/2352).
+# ISO sectors for this release (track MODE2/2352).
 FILES = {
     'data1.hdr': (265014, 41466),
     'data1.cab': (262404, 5345091),
@@ -26,14 +26,14 @@ def copy_resource(src, dest, sector, size):
             count = min(256, (size+2047)//2048)
             buf = src.read(count * 2352)
             if len(buf) != count * 2352:
-                raise ValueError("La pista está incompleta")
+                raise ValueError("Incomplete track")
             data = b''.join(buf[k+24:k+2072] for k in range(0, len(buf), 2352))
             size -= out.write(data[:size])
 
 def prepare(image, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
-        raise SystemExit(f"Ya existe {destination}. Se conserva sin modificar.")
+        raise SystemExit(f"{destination} already exists. Leaving it unchanged.")
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         work = Path(temp)
         with image.open("rb") as src:
@@ -41,7 +41,7 @@ def prepare(image, destination):
             for block in iter(lambda: src.read(1048576), b""):
                 digest.update(block)
             if digest.hexdigest() != SHA:
-                raise SystemExit("El BIN no coincide con la edición 1.01 USA comprobada.")
+                raise SystemExit("The BIN does not match the verified USA 1.01 release.")
             for item, (sector, size) in FILES.items():
                 copy_resource(src, work/item, sector, size)
         subprocess.run(["unshield", "-d", "cab", "x", "data1.cab",
@@ -51,7 +51,7 @@ def prepare(image, destination):
         (work/"cab/Missions/shipcapt.mis").rename(assets/"shipcapt.mis")
         subprocess.run(["bash", str(ROOT/"src/build.sh"), str(work)], check=True)
         (work/"play").rename(destination)
-    print(f"Listo en {destination}")
+    print(f"Ready in {destination}")
 
 if __name__ == "__main__":
     os.umask(0o077)

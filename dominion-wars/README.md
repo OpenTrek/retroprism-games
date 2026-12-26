@@ -1,28 +1,91 @@
-# RetroPrism para Dominion Wars
+# Dominion Wars on RetroPrism
 
-Prueba aislada del renderizador y del reemplazo de texturas en Linux x86-64. Incluye el código del adaptador y una cuadrícula de diagnóstico original. Necesita la copia USA 1.01 del usuario. No se incluyen archivos ni recursos originales del juego.
+This profile supports **Star Trek: Deep Space Nine – Dominion Wars, USA 1.01**. It includes the Linux adapter and an original diagnostic grid. You supply the disc image. The repository contains no original game files.
 
-## Uso
+## Requirements
 
-Desde esta carpeta podés ejecutar cada variante por separado. Si usás otra ubicación del CD, pasá la ruta del BIN entre comillas como primer argumento.
+- Linux x86-64 with SSE2, i386 support and an X11 display. The OpenGL renderer uses a borderless 1920 × 1080 window.
+- Bash, Python 3, unshield, CMake 3.22+, GCC with i386 support, a C++17 compiler, binutils, glibc and X11 headers.
+- 32-bit libraries for libc, libm, libgcc and libX11.
+- pkg-config and 64-bit development packages for SDL2, OpenGL, Cairo, libpng and OpenSSL.
+- FFmpeg for Bink audio.
+
+The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. External models, video playback, saving and networking are still pending. The full campaign has yet to be verified.
+
+## Launch
+
+Run these commands from `games/dominion-wars/`. Choose one per session.
 
 ```bash
-./lanzar.sh
-./probar-sabre.sh
+./launch.sh
+./test-sabre.sh
 ```
 
-El segundo comando aplica la cuadrícula amarilla de 1024 × 1024. Para volver al aspecto original cerrá con **F12** y usá el primero. Entrá en **New Game → Federation Alliance Missions → Fleet Setup → Sabre → Captain → Monique Bilecki → Launch Fleet**. El juego está en inglés. **F1** alterna el realce local en dibujos con profundidad de la vista 3D. El filtro arranca apagado. El ejecutable escribe en la terminal las activaciones y el promedio de FPS de la misión cada 120 cuadros.
+The launcher looks for this path relative to the parent of the repository.
 
-## Texturas propias
+```text
+Star Trek - Deep Space Nine - Dominion Wars (USA)/Star Trek - Deep Space Nine - Dominion Wars (USA).bin
+```
 
-1. Ejecutá `DW_INVENTORY=1 ./lanzar.sh 2>inventario.log`. Entrá en la misión y cerrá normalmente. Las líneas TEXTURE enumeran las claves observadas. No se exportan las imágenes.
-2. Creá un PNG con el mismo nombre que el archivo de `prueba-sabre/textures` para cambiar la textura identificada en la Sabre. Ponelo en `mods/textures/`. Usá la distribución UV del recurso original. El PNG debe conservar las proporciones, medir al menos lo mismo que el original y no superar 4096 por lado. Usá alfa binario para recortes. El reemplazo afecta a todos los dibujos que compartan la misma textura.
-3. Volvé a abrir `./lanzar.sh`. Las líneas REPLACED confirman la sustitución. Si el PNG es inválido, la línea IGNORED avisa que se conservó el original. Quitá el PNG de la carpeta para desactivar el cambio en la siguiente ejecución.
+If your image is elsewhere, pass its quoted path as the first argument to either script. On first launch, `prepare.py` checks the image and builds the game under `.local/dominion-wars-usa/` at the repository root. Later runs reuse the installation.
 
-La clave es `anchoXalto-SHA256.png`, con la x minúscula y dimensiones originales. El hash se calcula sobre los bytes RGBA8 de arriba abajo, ya convertidos desde RGB555/565 y con la clave transparente aplicada. Se excluyen la pantalla de menú y la capa de glifos. Para otros paquetes se admite `DW_MODS=/ruta/al/paquete` con el subdirectorio `textures`. Evitá paquetes de fuentes desconocidas.
+To start the first mission, follow **New Game → Federation Alliance Missions → Fleet Setup → Sabre → Captain → Monique Bilecki → Launch Fleet**. The game is in English. The RetroPrism panels use Spanish labels.
 
-## Entorno y alcance
+The Sabre test applies a yellow 1024 × 1024 grid to the hull and its thumbnail. Quit with **F12** and run `./launch.sh` to return to the normal texture pack.
 
-La primera ejecución prepara una copia privada sin modificar el CD. En otra instalación requiere Python 3, unshield, Bash, CMake 3.22+, GCC con i386, G++17, binutils, cabeceras X11, glibc y bibliotecas de 32 bits de libc, libm, libgcc y libX11. En 64 bits necesita SDL2, OpenGL, libpng y OpenSSL con cabeceras de desarrollo. Para audio Bink usa FFmpeg. Se probó con Linux Mint 22.3, SSE2 y una GTX 1070. La salida se fijó en 1920 × 1080 sin bordes. El modo `DW_GL33=1` limita la ruta a OpenGL 3.3. `DW_VOLUME=0` silencia el sonido.
+## Controls
 
-RetroPrism no usa ARM Engine, Wine ni Proton. La lógica sigue siendo x86 de la edición indicada. La versión CPU de emergencia carece de modificaciones. En esta prueba no están el panel F2/F3 de Nova Low, los modelos externos, los videos, el guardado ni la red. La versión previa con telemetría se conserva separada. No se comprobó la campaña completa.
+| Key | Action |
+| --- | --- |
+| F1 | Open or close the graphics menu. The simulation keeps running. |
+| ↑ / ↓ | Select a module. |
+| ← / → | Switch between the two pages. |
+| Enter | Toggle the selected module. |
+| T | Enable all 16 modules. If all are enabled, turn them off. |
+| P | Preview an impact when dynamic lighting, shields or particles are enabled. Press P again or close the menu to stop. |
+| Esc | Close the graphics menu. |
+| F2 | Toggle the full telemetry panel. |
+| F3 | Toggle the FPS counter. |
+| F12 | Quit the game. |
+
+### Graphics
+
+Both OpenGL 3.3 and 4.6 support all 16 modules. Settings last for the current session. Modules start disabled unless you enable texture detail at launch. The menu distinguishes a disabled module, a module waiting for compatible geometry or an event, and a module applied to the current frame.
+
+**Page 1** offers texture detail, bilinear filtering, fill light, contrast, saturation, GGX metal, normal mapping and FXAA. The first seven affect depth-tested triangles in the main view, excluding additive passes. The shader reconstructs face normals in screen space and derives surface relief from texture brightness. FXAA smooths edges before HUD composition.
+
+**Page 2** offers contrast-adaptive sharpening (CAS), selective bloom, HDR tone mapping, dynamic lighting, screen-space ambient occlusion (SSAO), volumetric nebulae, shields and GPU particles. The renderer processes an RGBA16F scene and produces SDR output. Bloom and dynamic lighting use additive draws. The nebula shader integrates procedural gas density in the distance.
+
+The adapter estimates impacts when additive flashes overlap solid triangles at similar depths. It can miss hits or trigger false positives. Shield waves and sparks last one second in screen space. The P preview simulates impacts at the center of the screen without changing the game state.
+
+### Telemetry and launch options
+
+F2 and F3 replace each other. Both start hidden. The graph shows up to 120 frame intervals with a 16.7 ms reference line. P95 is the 95th percentile of frame times. GPU and CPU submission timings cover game rendering before the overlays. Presentation time measures the buffer swap.
+
+CPU and RAM figures cover the system. GPU load and VRAM cover the whole device. RetroPrism samples hardware every half second using NVML on NVIDIA or sysfs on AMD when it can identify a single GPU from the active vendor. A dash indicates a pending sample or unavailable sensor.
+
+| Example | Effect |
+| --- | --- |
+| `DW_GL33=1 ./launch.sh` | Limit the renderer to OpenGL 3.3. |
+| `DW_DETAIL=1 ./launch.sh` | Start with texture detail enabled. |
+| `DW_STATS=full ./launch.sh` | Show full telemetry at launch. |
+| `DW_STATS=fps ./launch.sh` | Show only the FPS counter at launch. |
+| `DW_VOLUME=0 ./launch.sh` | Mute audio. |
+
+## Custom textures
+
+1. Run `DW_INVENTORY=1 ./launch.sh 2>inventory.log`, enter the mission and quit normally. The `TEXTURE` lines list observed keys without exporting images. See [first mission textures](mission-1-textures.csv) for the initial inventory.
+2. To replace the Sabre hull, create a PNG with the same filename as the sample in [sabre-test/textures](sabre-test/textures). Put it in `mods/textures/`. Match the original UV layout and aspect ratio. Keep both dimensions at least as large as the original and at most 4096 pixels. Use binary alpha for cutouts. Every draw sharing the texture will change.
+3. Restart `./launch.sh`. A `REPLACED` line confirms success. An `IGNORED` line means the renderer kept the original because the PNG was invalid. Remove your PNG and restart to disable it.
+
+Each key has the form `widthxheight-SHA256.png` with a lowercase x and the original dimensions. The hash covers top-to-bottom RGBA8 bytes after RGB555 or RGB565 conversion and color key transparency. The inventory excludes the menu screen and text layer. To load another trusted pack, set `DW_MODS=/path/to/pack` and place its PNGs in the pack's `textures/` directory.
+
+## Update the renderer
+
+To update only the renderer in an existing installation, close the game and run these commands from the **repository root**.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRETROPRISM_DOMINION=ON
+cmake --build build --target renderer -j4
+install -m755 build/renderer .local/dominion-wars-usa/renderer
+```

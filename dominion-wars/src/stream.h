@@ -1,4 +1,4 @@
-// Combinar primitivas contiguas que comparten textura, estado y viewport.
+// Batch consecutive primitives that share a texture, render state and viewport.
 static Packet pending;
 static TL batch[8192];
 static void flushBatch(void){

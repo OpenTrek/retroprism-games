@@ -1,4 +1,4 @@
-// Sonido de la edición USA. Sólo se leen datos que entrega el juego.
+// USA release audio. Read only data supplied by the game.
 #include <errno.h>
 #include <fcntl.h>
 #include <spawn.h>
@@ -85,8 +85,8 @@ static void *speaker(void *unused){
             out[i]=s;
         }
         if(trace&&++block%86==0){LOG("Audio pico %d\n",peak);peak=0;}
-        // Si se desconecta la salida, los temporizadores de voz deben seguir
-        // avanzando para que la simulación pueda terminar cada intervención.
+        // Keep voice timers running if the audio device disconnects so
+        // the simulation can finish each line of dialogue.
         if(output<0){usleep(BLOCK*1000000/RATE);continue;}
         int done=0;
         while(done<sizeof(out)){
@@ -104,7 +104,7 @@ static void *speaker(void *unused){
     }
     return NULL;
 }
-// El hijo sólo recibe entrada/salida estándar. El mezclador nunca bloquea X11.
+// The child uses standard streams only. The mixer never blocks X11.
 static pid_t spawnAudio(char **argv,int in,int out){
     posix_spawn_file_actions_t act;
     posix_spawn_file_actions_init(&act);
@@ -125,7 +125,7 @@ static int enableSound(void){
     int fd[2];
     if(pipe2(fd,O_CLOEXEC))return 0;
     fcntl(fd[1],F_SETPIPE_SZ,4096);
-    char *args[]={"./salida",NULL};
+    char *args[]={"./audio-output",NULL};
     pid_t pid=spawnAudio(args,fd[0],-1);
     close(fd[0]);
     if(pid<0){close(fd[1]);LOG("Falta el reproductor SDL2\n");return 0;}
@@ -211,8 +211,8 @@ static U handleSound(U method,U *r){
     case 1017:v->freq=a?clampi(a,100,200000):v->pcm.rate;break;
     case 1018:v->playing=0;break;
     case 1019:{
-        // En PCM de 16 bits el juego agota el contador al intercambiar
-        // los bytes y pasa 0 a Unlock. Conservar el rango pedido en Lock.
+        // For 16-bit PCM the byte swap exhausts the counter and the game
+        // passes zero to Unlock. Retain the range requested by Lock.
         U off=v->lockAt,n=v->lockSize;
         if(!n || a!=(U)v->write+off)return INVALID;
         U first=n>v->size-off?v->size-off:n;
