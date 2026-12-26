@@ -13,7 +13,7 @@ struct Area {
     float depth;
 };
 class Effects {
-    unsigned shader=0,plasma=0,vao=0,clouds=0,shields=0;
+    unsigned shader=0,plasma=0,columns=0,vao=0,clouds=0,shields=0;
     std::vector<unsigned> textures;
     std::vector<retro::gl::Point> points;
     std::vector<catalog::Part> parts;

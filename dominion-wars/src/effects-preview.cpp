@@ -1,5 +1,6 @@
 #include "effects-preview.hpp"
 #include "badlands-shader.hpp"
+#include "plasma.h"
 #include "visual/mods.hpp"
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
@@ -148,6 +149,16 @@ Effects::Effects(const Context &context,const catalog::Archive &archive,ShieldFr
     shader=context.program(vertex,(std::string(common)+fragment).c_str());
     plasma=context.program(vertex,(std::string(common)+badlands::fragment).c_str());
     glGenVertexArrays(1,&vao);
+    static_assert(sizeof(PlasmaColumn)==4*sizeof(float));
+    std::vector<PlasmaColumn> cells(PlasmaGrid*PlasmaGrid);
+    for(int j=0;j<PlasmaGrid;++j)for(int i=0;i<PlasmaGrid;++i)
+        cells[j*PlasmaGrid+i]=plasmaColumn(i,j);
+    glGenTextures(1,&columns);
+    glBindTexture(GL_TEXTURE_2D,columns);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,PlasmaGrid,PlasmaGrid,0,GL_RGBA,GL_FLOAT,cells.data());
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D,0);
     loadArray(clouds,archive,141,256,4);
     loadArray(shields,archive,145,64,22,mission);
     if(mission)return;
@@ -179,6 +190,7 @@ Effects::Effects(const Context &context,const catalog::Archive &archive,ShieldFr
 }
 Effects::~Effects(){
     glDeleteTextures(textures.size(),textures.data());
+    glDeleteTextures(1,&columns);
     glDeleteTextures(1,&clouds);
     glDeleteTextures(1,&shields);
     glDeleteVertexArrays(1,&vao);
@@ -237,11 +249,18 @@ void Effects::sky(float seconds,float divider,const badlands::Camera &camera,boo
     glUniform1f(glGetUniformLocation(plasma,"divider"),divider);
     glUniform1i(glGetUniformLocation(plasma,"sceneDepth"),1);
     glUniform1i(glGetUniformLocation(plasma,"atlas"),0);
+    glUniform1i(glGetUniformLocation(plasma,"columns"),2);
+    glActiveTexture(GL_TEXTURE2);
+    GLint prior;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&prior);
+    glBindTexture(GL_TEXTURE_2D,columns);
     glUniform1f(glGetUniformLocation(plasma,"t"),seconds);
     glUniform3fv(glGetUniformLocation(plasma,"eye"),1,camera.eye);
     glUniformMatrix3fv(glGetUniformLocation(plasma,"rays"),1,GL_FALSE,camera.rays);
     glUniform2fv(glGetUniformLocation(plasma,"projectionZ"),1,camera.depth);
     glDrawArrays(GL_TRIANGLES,0,3);
+    glBindTexture(GL_TEXTURE_2D,prior);
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY,0);
 }
 void Effects::wave(const Area &area,bool dominion,float age,float x,float y){

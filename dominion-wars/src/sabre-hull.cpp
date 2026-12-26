@@ -62,16 +62,17 @@ std::vector<Lamp> emitters(const std::vector<Face> &faces,const catalog::Model &
         int n=std::clamp(int(std::sqrt(f.area)*.7f),4,48);
         for(int j=0;j<n;j++)for(int i=0;i<n-j;i++){
             float a=(i+.33f)/n,b=(j+.33f)/n,c=1-a-b;
+            int size=model.images[f.image].w;
             auto texel=[&](const float *values){
                 float x=a*values[0]+b*values[1]+c*values[2];
-                return int((x-std::floor(x))*256)&255;
+                return int((x-std::floor(x))*size)&(size-1);
             };
             int u=texel(f.u),v=texel(f.v);
-            auto rgb=model.images[f.image].pixels[v*256+u];
+            auto rgb=model.images[f.image].pixels[v*size+u];
             int r=rgb&255,g=(rgb>>8)&255,blue=(rgb>>16)&255;
             int type=-1;
             if(model.group&&model.group!=55){
-                auto mask=hd::emitters(model.group,f.image,u,v,model.images[f.image].pixels.data());
+                auto mask=hd::emitters(model.group,f.image,u,v,model.images[f.image].pixels.data(),size);
                 auto strongest=std::max_element(mask.begin(),mask.end());
                 if(*strongest>85)type=strongest-mask.begin();
             }else if(u<30&&v>224&&r-std::max(g,blue)>65)type=0;
@@ -156,7 +157,7 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
             faces.push_back(f);
         }
     }
-    for(auto &image:model.images)if(image.w!=256||image.h!=256)return {};
+    for(auto &image:model.images)if(image.w!=image.h||(image.w!=256&&image.w!=128))return {};
     auto lights=emitters(faces,model);
     // Use one shared bend per welded edge, independent of UV and draw order.
     // Open, non-manifold and hard edges stay straight.

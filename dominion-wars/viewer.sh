@@ -12,7 +12,7 @@ needs_build() {
     [[ -x "$run/model-viewer" && -x "$run/renderer" ]] || return 0
     local file
     for file in "$root/CMakeLists.txt" "$root/games/profiles.cmake" \
-                "$game/src/CMakeLists.txt" "$game"/src/*.{cpp,hpp} \
+                "$game/src/CMakeLists.txt" "$game"/src/*.{cpp,hpp,h} \
                 "$root"/src/visual/*.{cpp,hpp}; do
         [[ "$file" -nt "$run/model-viewer" || "$file" -nt "$run/renderer" ]] && return 0
     done

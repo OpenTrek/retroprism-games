@@ -26,7 +26,7 @@ The following commands run directly from `games/dominion-wars/`. Choose one per 
 
 To enable all available HD effects for one session, run `./launch.sh --game dominion-wars --hd-all` from the repository root. Use `DW_STATS=full` before the command for telemetry. The launcher builds missing material packs without opening the viewer. The first run can take longer.
 
-This preset enables the HD HUD, combat damage, all 17 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. Sabre, Defiant, Akira, Hideki and the Federation freighter also get all hull and lighting effects at their configured strengths and subdivision levels. Other models keep their original assets with the applicable global effects.
+This preset enables the HD HUD, combat damage, all 17 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. All 14 ships in the viewer and Deep Space Nine get hull and lighting effects at their configured strengths and subdivision levels. The preset also enables Badlands plasma damage. Set `DW_PLASMA_DAMAGE=0` to keep the storm purely visual.
 
 The preset leaves saved profiles untouched. F1 changes during this session are temporary. Launch without `--hd-all` to use your saved settings again.
 
@@ -122,11 +122,15 @@ Drag the divider to compare both sides at the same instant. **A** toggles the fu
 
 The USA 1.01 adapter observes the local simulation once per frame. It identifies a ship by its entity slot and creation tick, tags its transformed vertex buffers before texture sorting and sends its projection to the renderer. A new contact effect must refer to a tracked projectile aimed at that ship. A decrease in the target's subsystem integrity must occur in the same observation interval. A shield-only hit, a muzzle flash or the **P** preview cannot create a scar on its own.
 
-The adapter transforms the contact into ship coordinates. The renderer snaps it to the nearest submitted triangle, independently of mirrored UVs. Repeated hits deepen a crater. Heavy hits can breach the plate immediately. Each ship retains up to 24 scars, replacing the oldest at capacity. Offscreen contacts wait for the next visible mesh. Leaving combat clears this visual history. The adapter leaves the simulation, collision mesh, save files and original damage stages alone.
+The adapter transforms the contact into ship coordinates. The renderer snaps it to the nearest submitted triangle, independently of mirrored UVs. Repeated hits deepen a crater. Heavy hits can breach the plate immediately. Each ship retains up to 24 scars, replacing the oldest at capacity. Offscreen contacts wait for the next visible mesh. Leaving combat clears this visual history. These projectile marks leave the collision mesh, save files and original damage stages alone.
 
 This is a sampled event stream. Beam-only attacks, projectiles born and retired between observations and effects without a confirmed target can be missed. Concurrent hits share the observed damage amount. The hole is a shader cutout without modeled interiors. Use `DW_COMBAT_DAMAGE=0 ./launch.sh` to disable the marks or `DW_TRACE=1 ./launch.sh 2>battle.log` to inspect **Impact** and **Combat** lines. The CPU fallback uses the original damage graphics.
 
-For installations predating combat tracking or the world-space Badlands camera, rebuild both the i386 adapter and the renderer. An older adapter cannot send the camera matrices, so the renderer falls back to the original gas geometry. From the repository root, replace the image path below with the path to your verified disc. This temporary build preserves existing settings and materials.
+**Plasma hazards** use the same column positions and curved cores as the viewer. With **F1 → page 2 → Badlands HD** enabled, all active ships in the storm can take damage, including escorts and enemies outside the camera view. Exposure follows the ship center between simulation ticks. The core delivers up to 12 damage units per 60 simulation ticks before game modifiers and repairs. The outer wisps are harmless. Pausing stops exposure. The game drains both active shield banks before applying the remaining damage to the hull. A ship with shields switched off takes hull damage directly. Prolonged exposure can destroy a ship.
+
+Run `DW_PLASMA_DAMAGE=0 ./launch.sh --hd-all` for the visual effect alone. The viewer and the CPU fallback never deal plasma damage. The `DW_COMBAT_DAMAGE` switch controls projectile marks separately. Use `DW_TRACE=1` to log the dose and remaining shields and hull per ship.
+
+For installations predating plasma damage, rebuild both the i386 adapter and the renderer. Older builds that lack plasma feedback keep the storm visual only. Builds without camera matrices also fall back to the original gas geometry. From the repository root, replace the image path below with the path to your verified disc. This temporary build preserves existing settings and materials.
 
 ```bash
 set -e
@@ -180,7 +184,7 @@ For a restrained preview, start with F1, F2, F4 and F6. F3 and F5 share a weathe
 
 ### HD materials
 
-Choose Badland Moon, Earth (Tierra), Sabre, Defiant, Akira, Hideki or the Federation freighter (Carguero) in the viewer. The HD panel opens for these models. On Badland Moon and Earth, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
+Choose Badland Moon, Earth (Tierra) or any entry in the Fleet tab. The HD panel opens for these models. On Badland Moon and Earth, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
 
 | Material key | Action on side B |
 | --- | --- |
@@ -207,9 +211,9 @@ The first viewer run builds local 2048 × 2048 packs from your archive. You can 
 
 To customize a pack, copy its directory to `games/dominion-wars/mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth uses the metallic channel as its ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
 
-For the bundled Defiant and Akira materials, the renderer derives the light masks from the original UV sheets on load. It limits window emission to narrow, high-contrast rows and softens reflections on painted panels. Existing local packs work without rebaking. Custom material packs under `DW_MODS` keep their own emission maps.
+For built-in fleet packs other than the Sabre, the viewer and renderer derive light masks from the original UV sheets on load. The Galaxy limits illuminated windows to the outer saucer rows and keeps the bridge plating and registry stripe dark. Active lighting channels replace their F7 emission to prevent double lighting. Existing local packs work without rebaking. Custom material packs under `DW_MODS` keep their own emission maps.
 
-Optional 4096 × 4096 color maps live outside the checkout. Set `DW_MATERIALS_4K` to a directory containing `<model>/diffuse-4k.png` for any pack directory. The default directory is `../retroprism-materials/dominion-wars` relative to the repository root. The other six maps stay at the pack resolution. Defiant, Akira, Hideki and the freighter can also generate a 4096 × 4096 color texture in memory from a 2048 × 2048 pack, with brushed surface detail. This procedural enlargement uses the original layout. External 4K files take priority. Invalid external maps fall back to the HD color map. Avoid committing any texture generated from the original game.
+Optional 4096 × 4096 color maps live outside the checkout. Set `DW_MATERIALS_4K` to a directory containing `<model>/diffuse-4k.png` for any pack directory. The default directory is `../retroprism-materials/dominion-wars` relative to the repository root. The other six maps stay at the pack resolution. Fleet models other than the Sabre can also generate a 4096 × 4096 color texture in memory from a 2048 × 2048 pack, with brushed surface detail. The viewer marks this in-memory enlargement with **4K ↑**. It preserves the original layout and creates no 4K file. External 4K files take priority. Invalid external maps fall back to the HD color map. Avoid committing any texture generated from the original game.
 
 Badland Moon appears in the first mission. K also selects the optional grayscale `badland-moon/clouds-4k.png` at 4096 × 4096. U uses its 2048 × 2048 counterpart as well. C controls the separate cloud layer and G saves its visibility from the HD or global effects panel. Without the optional map the original clouds remain available. The animated F3 clouds on the planet effects panel are independent. F7 on the material panel adds a procedural amber glow to some dark basins. Disable it for a cooler surface.
 
@@ -224,8 +228,18 @@ Select a ship with **Tab** and the arrow keys. Use **T** to toggle the current p
 | Akira | `akira` | `akira-a` |
 | Hideki | `hideki` | `hideki-panels` |
 | Federation freighter | `freighter` | — |
+| Achilles | `achilles` | `achilles-a` |
+| Galaxy | `galaxy` | `galaxy-b`, `galaxy-panels` |
+| Deep Space Nine | `ds9` | `ds9a` |
+| Galor | `galor` | `galor-b`, `galor-a`, `galor-panels` |
+| B’rel | `brel` | — |
+| Vor’cha | `vorcha` | `vorcha-panels` |
+| Negh’Var | `neghvar` | — |
+| Jem’Hadar Warship | `jemhadar-warship` | — |
+| Jem’Hadar Fighter | `jemhadar-fighter` | — |
+| Jem’Hadar Strike | `jemhadar-strike` | — |
 
-The same profile controls both sheets where present. UV masks select the luminous regions of each model. The Hideki has warm engine lighting. The Sabre examples below also describe how to adjust the other ships. Direct texture replacements take precedence.
+One profile controls every sheet of a model. The viewer builds seven 2048 × 2048 maps per sheet from the local archive. The Galor uses four 128 × 128 sources. Their UV layout and alpha stay aligned with the original geometry. UV masks select the luminous regions of each model. The Hideki has warm engine lighting. The Sabre examples below also describe how to adjust the other ships. Direct texture replacements take precedence.
 
 ### Sabre lighting
 
@@ -278,7 +292,7 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 
 Open **F1**, press **→** for page 2 and use **↑ / ↓** and **Enter** to toggle each module. The existing `nebula` and `shields` keys keep their saved values. Both effects work with `DW_GL33=1` and are included in `--hd-all`.
 
-- **Badlands HD** identifies the storm from group 141 draws. The main camera's view and projection matrices place the cloud decks and plasma columns in world space. Each column has a fixed position and a swirling interior. Moving past one changes its apparent size and direction. The renderer clips the volume against opaque scene depth and leaves the HUD portrait alone. These columns are visual effects and do not change collision or damage rules.
+- **Badlands HD** identifies the storm from group 141 draws. The main camera's view and projection matrices place the cloud decks and plasma columns in world space. Each column has a fixed position and a swirling interior. Moving past one changes its apparent size and direction. The renderer clips the volume against opaque scene depth and leaves the HUD portrait alone. Ships crossing a column can take [plasma damage](#combat-damage).
 - **Impactos de escudo HD** uses the game's group 145 shield frames to select the faction color and time the wave. The renderer reconstructs the projected shield from its UV axes and subdivides the original 256 triangles into 4,096. The wave starts in the upper forward part of the shield because the draw command supplies no exact contact point. Unrecognized meshes, replacement textures and HUD portraits keep their normal rendering.
 - Press **P** with shields enabled to preview a repeating impact on the largest visible tagged ship. With no ship in view, the preview uses the center of the world view. Press **P** again or close F1 to stop. This preview leaves the simulation and hull damage unchanged.
 

@@ -37,25 +37,25 @@ void png(const fs::path &dir,int index,const Buffer &pixels,int channels){
 struct Kernel {
     int index[4];
     float weight[4];
-    explicit Kernel(int x){
-        float q=(x+.5f)/8-.5f,t=q-floorf(q);
-        for(int k=0;k<4;k++)index[k]=(int(floorf(q))+k-1)&255;
+    Kernel(int x,int size){
+        float q=(x+.5f)*size/N-.5f,t=q-floorf(q);
+        for(int k=0;k<4;k++)index[k]=(int(floorf(q))+k-1)&(size-1);
         weight[0]=-.5f*t+t*t-.5f*t*t*t;weight[1]=1-2.5f*t*t+1.5f*t*t*t;
         weight[2]=.5f*t+2*t*t-1.5f*t*t*t;weight[3]=.5f*(t-1)*t*t;
     }
 };
 void build(int slot,const catalog::Image &img,const fs::path &dir){
-    if(img.w!=256||img.h!=256)throw std::runtime_error("Unexpected source dimensions");
+    if(img.w!=img.h||(img.w!=128&&img.w!=256))throw std::runtime_error("Unexpected source dimensions");
     constexpr int area=N*N;
     Buffer rgb(area*4),normal(area*3),rough(area),metal(area),ao(area),height(area),light(area*3);
     for(int y=0;y<N;y++){
-        Kernel v(y);
+        Kernel v(y,img.h);
         for(int x=0;x<N;x++){
-            Kernel u(x);
+            Kernel u(x,img.w);
             int i=y*N+x;
             float c[3]={};
             for(int j=0;j<4;j++)for(int k=0;k<4;k++){
-                unsigned p=img.pixels[v.index[j]*256+u.index[k]];
+                unsigned p=img.pixels[v.index[j]*img.w+u.index[k]];
                 for(int h=0;h<3;h++)c[h]+=float((p>>(h*8))&255)*u.weight[k]*v.weight[j]/255.f;
             }
             float r=sat(c[0]),g=sat(c[1]),b=sat(c[2]),l=.2126f*r+.7152f*g+.0722f*b;
@@ -93,7 +93,7 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                 float blue=ramp(.13f,.50f,b-r),red=ramp(.19f,.52f,r-g);
                 float window=ramp(.55f,.82f,l)*ramp(.023f,.11f,r-b);
                 if(slot!=Sabre){
-                    auto lamps=emitters(groups[slot],slot-primary(slot),x/8,y/8,img.pixels.data());
+                    auto lamps=emitters(groups[slot],slot-primary(slot),x*img.w/N,y*img.h/N,img.pixels.data(),img.w);
                     red=lamps[0]/255.f;blue=lamps[1]/255.f;window=lamps[2]/255.f;
                 }
                 float paint=1-std::max({blue,red,window});
@@ -104,14 +104,17 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                 h=.2f+.55f*l+paint*(.086f*panel-.11f*seam+.015f*grain);
                 rough[i]=byte(.42f+.18f*panel+.13f*(1-paint)+.095f*grain);
                 metal[i]=byte(paint*(.54f+.27f*panel+.16f*(1-l)));
-                if(slot==Hideki||slot==HidekiPanels){red=std::max(red,blue*.7f);blue=0;}
+                if(groups[slot]==40||groups[slot]==39){red=std::max(red,blue*.7f);blue=0;}
+                if(groups[slot]==44||groups[slot]==45||groups[slot]==49){
+                    red+=.74f*blue;blue*=.89f;
+                }
                 light[3*i]=byte(.87f*red+window+.06f*blue);
                 light[3*i+1]=byte(.14f*red+.85f*window+.56f*blue);
                 light[3*i+2]=byte(.08f*red+.48f*window+blue);
             }
             height[i]=byte(h);
             for(int k=0;k<3;k++)rgb[4*i+k]=byte(c[k]*(1+variation));
-            rgb[4*i+3]=img.pixels[(y/8)*256+x/8]>>24;
+            rgb[4*i+3]=img.pixels[(y*img.h/N)*img.w+x*img.w/N]>>24;
         }
     }
     // umk3-3d bake_material: tangent normals from local height differences.

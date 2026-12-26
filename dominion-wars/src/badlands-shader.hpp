@@ -4,7 +4,7 @@ constexpr char fragment[]=R"GLSL(
 uniform vec3 eye;
 uniform mat3 rays;
 uniform vec2 projectionZ;
-uniform sampler2D sceneDepth;
+uniform sampler2D sceneDepth,columns;
 
 // Only the flow inside a column evolves. Its center, width and phase are
 // functions of the map cell, shared by all views of that part of the map.
@@ -42,8 +42,9 @@ vec3 stormSky(vec3 direction,bool hd){
 // Intersect a finite vertical cylinder, then integrate its turbulent core
 // front-to-back. All distances here are in units of one map cell.
 void column(inout vec4 fog,vec3 origin,vec3 dir,vec2 cell,float limit){
-    float seed=hash(cell+vec2(13.,7.));
-    vec2 center=cell+.26+.48*vec2(hash(cell+4.7),hash(cell-8.1));
+    vec4 shape=texelFetch(columns,ivec2(mod(cell,vec2(textureSize(columns,0)))),0);
+    float seed=shape.z;
+    vec2 center=cell+shape.xy;
     vec2 delta=origin.xz-center;
     float width=.031+.036*seed;
     float radius=width*2.8+.057;
@@ -58,7 +59,7 @@ void column(inout vec4 fog,vec3 origin,vec3 dir,vec2 cell,float limit){
         lo=max(lo,(-b-extent)/a);
         hi=min(hi,(-b+extent)/a);
     }else if(c>0.)return;
-    float height=.27+.12*hash(cell+1.53);
+    float height=shape.w;
     if(abs(dir.y)>.00001){
         vec2 ends=(vec2(-height,height)-origin.y)/dir.y;
         lo=max(lo,min(ends.x,ends.y));

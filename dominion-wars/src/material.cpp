@@ -22,7 +22,7 @@ static bool regular(const fs::path &path){
 }
 Library::Library(int width,int height){
     for(int slot=0;slot<Count;slot+=sheets(slot)){
-        // Keep both halves of a multi-sheet model at the same resolution.
+        // Keep all sheets of a multi-sheet model at the same resolution.
         bool prefer2K=width==1920&&height==1080;
         for(int i=0;i<sheets(slot)&&prefer2K;++i)
             prefer2K=regular(variant(slot+i)/"diffuse-2k.png");
@@ -65,14 +65,15 @@ bool Pack::save(int slot,unsigned value){
 }
 void Pack::prepareLamps(int slot,const uint32_t *pixels){
     if(lamps||slot==Sabre)return;
-    std::vector<Lamps> map(256*256);
-    for(int y=0;y<256;++y)for(int x=0;x<256;++x)
-        map[256*y+x]=emitters(groups[slot],slot-primary(slot),x,y,pixels);
+    const int n=groups[slot]==39?128:256;
+    std::vector<Lamps> map(n*n);
+    for(int y=0;y<n;++y)for(int x=0;x<n;++x)
+        map[n*y+x]=emitters(groups[slot],slot-primary(slot),x,y,pixels,n);
     GLint previous;
     glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
     glGenTextures(1,&lamps);
     glBindTexture(GL_TEXTURE_2D,lamps);
-    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,256,256,0,GL_RGB,GL_UNSIGNED_BYTE,map.data());
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,n,n,0,GL_RGB,GL_UNSIGNED_BYTE,map.data());
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -223,7 +224,7 @@ bool Pack::load(int slot){
             auto custom=fs::path(root)/dir;
             if(fs::exists(custom))dir=custom;
         }
-        painted=slot>=Defiant&&slot<=AkiraA&&dir==fs::path("materials")/names[slot];
+        atlasLamps=ship(slot)&&slot!=Sabre&&dir==fs::path("materials")/names[slot];
         boost::property_tree::ptree manifest;
         boost::property_tree::read_json((dir/"material.json").string(),manifest);
         int n=manifest.get<int>("size");

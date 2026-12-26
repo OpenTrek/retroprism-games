@@ -101,7 +101,7 @@ static void findFlash(retro::gl::PostProcess &post,const std::vector<Draw> &draw
     }
 }
 
-static void input(SDL_Window *win,bool mission,retro::Overlay &overlay){
+static void input(SDL_Window *win,bool mission,retro::Overlay &overlay,bool hazard){
     int w,h;
     SDL_GetWindowSize(win,&w,&h);
     SDL_Event e;
@@ -130,7 +130,8 @@ static void input(SDL_Window *win,bool mission,retro::Overlay &overlay){
             batch[n++]={type,key,x,y};
         }
     }
-    reply(&n,sizeof(n));
+    uint32_t header=n|(hazard?PLASMA_FEEDBACK:0u);
+    reply(&header,sizeof(header));
     if(n)reply(batch,n*sizeof(Input));
 }
 static void region(int x,int y,int w,int h,bool world){
@@ -222,12 +223,13 @@ static void run(SDL_Window *win){
     archive.reset();
     std::unordered_map<GLuint,int> shipTextures,storm,shieldTextures;
     std::unordered_map<GLuint,int> materials;
-    // Decode enabled packs before the simulation starts. A 4K PNG upload
-    // during the first battle draw would block the frame and input stream.
+    // Preload the first mission and private maps. Other fleet packs can
+    // occupy over 1 GiB, so upload those only when their atlases arrive.
     for(int i=0;i<hd::Count;++i){
         if((i==hd::Moon&&profiles.moon.original)||(i==hd::Earth&&profiles.earth.original))continue;
         auto &pack=library.pack[i];
         if(allHD)pack.mask=hd::all|(pack.prefer2K?hd::scaled:0u);
+        if(i>=hd::Achilles&&!pack.prefer2K&&!(pack.mask&hd::variants))continue;
         if(!pack.mask||!pack.load(i))continue;
         // A private 4K source may exist without a prebuilt 2K companion.
         if(allHD&&!pack.prefer2K&&pack.available4K&&pack.proceduralSource.empty()&&pack.load4K(i,true))
@@ -310,7 +312,7 @@ static void run(SDL_Window *win){
                 }
             }
             std::string key;
-            bool identify=hdUI||(fx&&p.w==64&&p.h==64)||(p.w==256&&p.h==256)||planetMode>=0||orbital||!settings.cloudLayer;
+            bool identify=hdUI||(fx&&p.w==64&&p.h==64)||(p.w==p.h&&(p.w==128||p.w==256))||planetMode>=0||orbital||!settings.cloudLayer;
             bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,identify?&key:nullptr);
             if(hdUI&&!overridePNG&&!key.empty()&&!hud::button(key,pixels,p.w,p.h))
                 art.upgrade(key,pixels,p.w,p.h,tex);
@@ -320,9 +322,11 @@ static void run(SDL_Window *win){
                 if(sprite!=shieldFrames.end())shieldTextures[tex]=sprite->second;
             }
             int slot=hd::match(key);
+            if(slot>=hd::Achilles&&!overridePNG&&library.pack[slot].mask)
+                library.pack[slot].load(slot);
             if(hd::ship(slot)&&!overridePNG){
                 shipTextures[tex]=slot;
-                if(fleet[hd::primary(slot)].lights.mask||library.pack[slot].painted)
+                if(fleet[hd::primary(slot)].lights.mask||library.pack[slot].atlasLamps)
                     library.pack[slot].prepareLamps(slot,pixels.data());
             }
             if(!overridePNG&&slot>=0&&library.pack[slot].size&&library.pack[slot].mask)
@@ -596,7 +600,8 @@ static void run(SDL_Window *win){
             }
             if(auto err=glGetError()){fprintf(stderr,"GL error %x\n",err);throw std::runtime_error("GL");}
             overlay.present(win);
-            input(win,p.flags,overlay);
+            input(win,p.flags,overlay,(p.id&PLASMA_FEEDBACK)&&inBadlands&&fx&&
+                  (overlay.post()&retro::gl::Nebula));
             draws.clear();vertices.clear();camera.valid=false;
         }else throw std::runtime_error("protocolo");
     }

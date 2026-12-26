@@ -632,7 +632,8 @@ struct Viewer {
                     bool active=pack.mask&(i?hd::scaled:hd::fourK);
                     int button=x+8+i*116;
                     t.box(button,y+5,112,40,active?0x453224:slate);
-                    t.text(button+13,y+31,i?"U  1080p":"K    4K",15,active?gold:white,true);
+                    const char *label=i?"U  1080p":pack.proceduralSource.empty()?"K    4K":"K  4K ↑";
+                    t.text(button+13,y+31,label,15,active?gold:white,true);
                 }
             }else t.text(x+19,y+31,"Sin variante 4K",15,muted,true);
         }else{
@@ -1547,7 +1548,8 @@ void run(SDL_Window *win,const char *test,const char *scene){
         view.select(true,4);
         auto galaxy=globePixels();
         lights={};key(SDLK_i);
-        require(!view.lightPage&&globePixels()==galaxy);
+        require(view.lightPage&&view.hdShip());
+        key(SDLK_i);require(!view.lightPage&&globePixels()==galaxy);
         view.select(true,0);
         key(SDLK_j);key(SDLK_v);require(view.hullPage);
         view.split=false;
@@ -1598,7 +1600,7 @@ void run(SDL_Window *win,const char *test,const char *scene){
         view.click(left+515,43);require(!view.hullPage);
         key(SDLK_j);key(SDLK_t);view.select(true,4);
         require(!view.hullPage&&globePixels()==galaxy);
-        for(int number:{1,2,13,14}){
+        for(int number=1;number<int(std::size(ships));++number){
             view.select(true,number);view.split=false;view.pitch=.8f;
             require(view.hdShip()&&view.hasPack());
             if(number==1||number==2){
@@ -1612,6 +1614,20 @@ void run(SDL_Window *win,const char *test,const char *scene){
             auto stock=globePixels();
             material.mask=hd::all;
             auto shaded=globePixels();require(shaded!=stock);
+            require(hd::sheets(view.slot)==int(view.subject.model.images.size()));
+            if(view.slot>=hd::Achilles){
+                for(int i=0;i<hd::sheets(view.slot);++i)
+                    checkSize(view.library.pack[view.slot+i].maps.texture[0],2048);
+                key(SDLK_i);key(SDLK_t);require(view.lightPage&&globePixels()!=shaded);
+                key(SDLK_j);key(SDLK_t);require(view.hullPage);
+                view.draw(canvas);
+                require(view.previewTriangles>0);
+                fprintf(stderr,"Fleet %s %u refined triangles\n",view.item().label,unsigned(view.previewTriangles));
+                key(SDLK_a);require(view.split);
+                view.draw(canvas);
+                capture(ctx,prefix+"-"+hd::names[view.slot]+"-fleet.png");
+                continue;
+            }
             key(SDLK_k);require((material.mask&hd::fourK)&&globePixels()!=shaded);
             for(int n=0;n<hd::sheets(view.slot);++n)checkSize(view.library.pack[view.slot+n].color4K,4096);
             key(SDLK_u);require(material.mask==(hd::all|hd::scaled)&&globePixels()!=shaded);

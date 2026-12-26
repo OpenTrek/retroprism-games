@@ -1,3 +1,4 @@
+#include "plasma.h"
 // USA 1.01 only. link.py verifies the executable before binding these offsets.
 // The simulation owns 1224 records. A slot and its creation tick distinguish
 // simultaneous ships of the same class and later reuse of the same slot.
@@ -5,6 +6,9 @@ enum { EntityBase=0x758a00, EntityBytes=0x970, EntityCount=1224 };
 typedef struct {
     U tick,kind,target,targetTick,poseFrame;
     float systems[4];
+    PlasmaPosition position;
+    U simulationTick;
+    int exposed;
 } Observation;
 static Observation previous[EntityCount];
 static U shipSlots[EntityCount],shipCount,taggedShip;
@@ -21,12 +25,39 @@ static float integrity(B *entity,int part){
     memcpy(&value,entity+0x24c+14*part,sizeof value);
     return value;
 }
+// USA 1.01 collision/environment damage, same call as the game's
+// non-projectile hazards. The game handles depletion, repairs and death.
+static void applyPlasma(B *ship,U slot,float dose){
+    U selection=V(ship+0x288),birth=V(ship+8);
+    float *fore=P(ship+0x294),*aft=P(ship+0x298);
+    if(!isfinite(*fore)||!isfinite(*aft)||!(integrity(ship,1)>0))return;
+    // A null attacker hits the forward bank. The plasma surrounds the
+    // ship, so give the native hit both banks and distribute the remaining
+    // charge in the same proportions. The engine checks the shield switch.
+    float front=*fore,back=*aft,total=front+back;
+    int pool=ship[0x2a8]&&front>=0&&back>0&&isfinite(total);
+    if(pool){*fore=total;*aft=0;}
+    V(ship+0x288)=1; // Hull
+    ((int (*)(B *,void *,float))0x484130)(ship,NULL,dose);
+    if(V(ship+8)!=birth||V(ship+12)!=2)return;
+    V(ship+0x288)=selection;
+    if(pool){
+        float remaining=*fore;
+        *fore=front*(remaining/total);
+        *aft=remaining-*fore;
+    }
+    if(trace)LOG("Plasma ship=%u dose=%.3f shields=%.2f/%.2f hull=%.2f\n",
+                 slot+1,dose,*fore,*aft,integrity(ship,1));
+}
 static void observeBattle(void){
     if(!gpuScene()){
         if(inBattle)memset(previous,0,sizeof previous);
         shipCount=0;inBattle=0;return;
     }
     inBattle=1;shipCount=0;
+    const U now=V(0xa2c624); // Mission simulation tick, frozen while paused.
+    const char *setting=getenv("DW_PLASMA_DAMAGE");
+    int hazard=plasmaActive&&(!setting||strcmp(setting,"0"));
     // An impact emitter points at the projectile slot, even after the
     // projectile has been retired. Keep its target until the end of this pass.
     for(U i=0;i<EntityCount;i++){
@@ -65,6 +96,19 @@ static void observeBattle(void){
     for(U i=0;i<EntityCount;i++){
         B *entity=recordAt(i);
         Observation *o=previous+i;
+        U flags=V(entity+16);
+        int active=hazard&&flags&&!(flags&0x70000)&&V(entity+12)==2;
+        if(active){
+            PlasmaPosition pos;
+            memcpy(&pos,entity+0x84,sizeof pos);
+            if(o->exposed&&o->tick==V(entity+8)){
+                float dose=plasmaDose(o->position,pos,now-o->simulationTick);
+                if(dose>0)applyPlasma(entity,i,dose);
+            }
+            o->position=pos;
+            o->simulationTick=now;
+        }
+        o->exposed=active;
         o->kind=V(entity+16)?V(entity+12):0;
         o->tick=V(entity+8);
         if(o->kind==3){

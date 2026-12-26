@@ -1,5 +1,7 @@
 #pragma once
 #include <stdint.h>
+// SWAP.id opts into the high bit of the input count. Older peers keep plain counts.
+#define PLASMA_FEEDBACK 0x80000000u
 // Never send pointers over the socket. Field layouts must match on i386 and x86-64.
 enum { UPLOAD=1, CLEAR, DRAW, SWAP, MENU, SHIP_POSE, IMPACT, WORLD_CAMERA };
 typedef struct { float rows[3][4]; } ShipPose;
