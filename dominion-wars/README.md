@@ -24,6 +24,12 @@ The following commands run directly from `games/dominion-wars/`. Choose one per 
 ./viewer.sh
 ```
 
+To enable all available HD effects for one session, run `./launch.sh --game dominion-wars --hd-all` from the repository root. Use `DW_STATS=full` before the command for telemetry. The launcher builds missing material packs without opening the viewer. The first run can take longer.
+
+This preset enables the HD HUD, combat damage, all 16 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. Sabre, Defiant, Akira, Hideki and the Federation freighter also get all hull and lighting effects at their configured strengths and subdivision levels. Other models keep their original assets with the applicable global effects.
+
+The preset leaves saved profiles untouched. F1 changes during this session are temporary. Launch without `--hd-all` to use your saved settings again.
+
 The launcher looks for this path relative to the parent of the repository.
 
 ```text

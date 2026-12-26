@@ -148,11 +148,28 @@ static void run(SDL_Window *win){
     if(w!=W||h!=H)throw std::runtime_error("El framebuffer debe medir 1920x1080");
     SDL_GL_SetSwapInterval(0);
     fprintf(stderr,"RetroPrism GL %s (%d) %s %dx%d\n",glGetString(GL_VERSION),ctx.version,ctx.device.c_str(),w,h);
-    retro::Overlay overlay(ctx,getenv("DW_DETAIL")?retro::gl::Detail:0u,getenv("DW_STATS"),"dominion-wars");
+    const char *preset=getenv("DW_HD_ALL");
+    const bool allHD=preset&&std::string_view(preset)=="1";
+    // A session preset must not persist F1 changes over the user's modules.
+    const unsigned modules=allHD?(retro::gl::Material|retro::gl::Post):
+                           (getenv("DW_DETAIL")?retro::gl::Detail:0u);
+    retro::Overlay overlay(ctx,modules,getenv("DW_STATS"),allHD?nullptr:"dominion-wars");
     std::unique_ptr<retro::gl::PostProcess> post;
     retro::Mods mods;
     orbit::Profiles profiles;
     hd::Library library(w,h);
+    auto settings=planet::load();
+    if(allHD){
+        settings.mode=3;
+        settings.effects=planet::all;
+        settings.cloudLayer=true;
+        for(auto *profile:{&profiles.moon,&profiles.earth}){
+            profile->original=false;
+            profile->preview.mask=orbit::available(ctx.version);
+        }
+        fprintf(stderr,"All HD session: modules %u, planet effects %u, orbital effects %u\n",
+                modules,settings.effects,orbit::available(ctx.version));
+    }
     struct Style {
         hull::Settings body;
         sabre::Settings lights;
@@ -163,6 +180,10 @@ static void run(SDL_Window *win){
     for(int i=0;i<hd::Count;++i)if(hd::ship(i)&&hd::primary(i)==i){
         fleet[i].body=hull::Profile(hd::names[i]).saved;
         fleet[i].lights=sabre::Profile(hd::names[i]).saved;
+        if(allHD){
+            fleet[i].body.mask=(1u<<std::size(hull::keys))-1;
+            fleet[i].lights.mask=sabre::all;
+        }
         geometryEnabled|=fleet[i].body.mask!=0;
     }
     combat::Battle battle;
@@ -198,11 +219,16 @@ static void run(SDL_Window *win){
     std::unordered_map<GLuint,int> materials;
     // Decode enabled packs before the simulation starts. A 4K PNG upload
     // during the first battle draw would block the frame and input stream.
-    for(int i=0;i<hd::Count;++i)
-        if(!(i==hd::Moon&&profiles.moon.original)&&!(i==hd::Earth&&profiles.earth.original)&&
-           library.pack[i].mask)library.pack[i].load(i);
+    for(int i=0;i<hd::Count;++i){
+        if((i==hd::Moon&&profiles.moon.original)||(i==hd::Earth&&profiles.earth.original))continue;
+        auto &pack=library.pack[i];
+        if(allHD)pack.mask=hd::all|(pack.prefer2K?hd::scaled:0u);
+        if(!pack.mask||!pack.load(i))continue;
+        // A private 4K source may exist without a prebuilt 2K companion.
+        if(allHD&&!pack.prefer2K&&pack.available4K&&pack.proceduralSource.empty()&&pack.load4K(i,true))
+            pack.mask|=hd::scaled;
+    }
     bool orbital=profiles.active(ctx.version);
-    const auto settings=planet::load();
     const int planetMode=settings.mode;
     std::unordered_map<GLuint,int> planets;
     const auto &moon=library.pack[hd::Moon];
