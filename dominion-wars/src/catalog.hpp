@@ -122,6 +122,14 @@ public:
         in.seekg(0);
         require(bool(in.read((char*)file.data(),file.size()))&&file.word(0)==0x544c4f42);
     }
+    int count(int group)const{
+        require(group>=0&&group<file.at(11));
+        int n=file.at(table(group)+3);
+        return n?n:256;
+    }
+    int type(int group,int index)const{return file.at(record(group,index)+3);}
+    Bytes resource(int group,int index,int type)const{return get(group,index,type);}
+    Bytes font(int index)const{return get(20,index,22);}
     Model load(Item item)const{
         Model model;
         int g=item.group;

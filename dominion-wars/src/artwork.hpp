@@ -1,0 +1,53 @@
+#pragma once
+#include "motion.hpp"
+#include <unordered_map>
+
+namespace retro::gl {class Canvas;}
+namespace hud {
+// The archive is released after startup. Keep only source signatures, menu
+// comparison pixels and the larger artwork needed to reconstruct thumbnails.
+class Artwork {
+    struct Sprite {int group,index,w,h;};
+    struct Patch {
+        int x,y,w,h;
+        std::vector<uint16_t> source;
+        std::string label; // Archive-verified caption or diagnostic name.
+        int image=0;
+        bool keyed=false;
+        int inset=0;
+        const char *signature=nullptr;
+        bool chartLabel()const{
+            return (image>=400&&image<416)||(image>=480&&image<488)||(image>=500&&image<505);
+        }
+        bool matches(const std::vector<uint16_t> &frame,const PointerMask &pointer)const;
+    };
+    std::unordered_map<std::string,Sprite> sprites;
+    std::map<int,catalog::Image> images;
+    std::vector<Patch> patches;
+    std::vector<size_t> visible;
+    std::vector<uint16_t> sky,readout;
+    std::vector<TitleTrack> titles;
+    std::vector<int> phases;
+    struct Cursor {
+        PointerMask mask;
+        catalog::Image hd;
+        unsigned texture=0;
+    };
+    std::array<Cursor,2> cursors;
+    Cursor *cursor=nullptr;
+    bool active=false;
+    unsigned texture=0;
+    bool trace=false;
+public:
+    Artwork()=default;
+    Artwork(const Artwork&)=delete;
+    Artwork &operator=(const Artwork&)=delete;
+    ~Artwork();
+    void prepare(const catalog::Archive &archive);
+    bool upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &w,int &h)const;
+    void menu(std::vector<uint16_t> &frame,int w,int h);
+    bool drawCursor(retro::gl::Canvas &canvas);
+    unsigned overlay()const{return active?texture:0;}
+};
+catalog::Image enlargeIcon(const catalog::Image &image,bool lettering=false);
+}

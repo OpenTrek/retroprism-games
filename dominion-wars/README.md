@@ -36,6 +36,30 @@ To start the first mission, follow **New Game → Federation Alliance Missions �
 
 The Sabre test (`./launch.sh --sabre` or `./test-sabre.sh`) applies a yellow 1024 × 1024 grid to the hull and its thumbnail. Quit with **F12** and run `./launch.sh` to return to the normal texture pack.
 
+## HD interface and text
+
+The OpenGL game renderer enables the HD interface by default. Start with `DW_HUD_HD=0 ./launch.sh` for the original nearest-neighbor presentation. The switch applies at startup and leaves the F1 settings, pointer coordinates and saved model presets unchanged.
+
+RetroPrism matches the game's rendered text against complete bitmap glyphs in group 20 of the local USA archive. It reconstructs the condensed letters and digits with paths fitted to each strike, including the rounded A in the 12-pixel face. The smaller plotter faces use the original stroke connections. The renderer keeps the game's ink boxes, positions, colors and line breaks. The contours are reconstructions from bitmaps. The game does not supply vector outlines for these strikes.
+
+Cairo rasterizes an 8-bit coverage atlas for the two viewports at 1920 × 1080. The 9/5 and 12/5 scales each have five possible horizontal and vertical offsets. Every atlas tile is read at one texel per display pixel. The renderer needs no installed font. Partial or ambiguous glyphs and lettering over complex backgrounds retain the original raster where the backing pixels cannot be recovered safely.
+
+RetroPrism identifies mission sprites from their original dimensions and pixels. It reads the 60 larger captain portraits from the local archive for the combat HUD and fleet thumbnails. It also uses larger ship and device previews for small inventory slots. Known command and weapon controls use the narrow technical lettering with ink sampled from the matching state. Other icons, cursors and tactical panels use edge-directed enlargement with premultiplied transparency. Replacement PNGs take priority.
+
+The menu adapter checks original RGB565 pixels before drawing portraits, equipment, ratings and embedded labels. Two-ink badges and captions use traced coverage contours. The star chart has 16 geographic labels, four faction labels in two states and five controls. The adapter positions each letter at its measured location and samples the two faction states to separate ink from the star field. It estimates the background beneath printed strokes from adjacent pixels. The five controls match the exact group 20 glyph masks. Each label is cached at its final display position.
+
+The star chart background is built once from group 8 of the local archive. The renderer measures star positions and light profiles, reconstructs the diffuse nebula on the display grid and samples the galactic core in concentric rings. Vector paths follow the original four insignia, upper crest, guides, wormhole, regional boundaries and system markers. Their outlines and the sky under the printed lines are estimates from the 800 × 600 source. The layer checks the original pixels outside the live controls, faction strips and verified cursor before drawing.
+
+Each main menu title uses measured engraved outlines through expansion, the illuminated rim and collapse. The original 35 frames determine the pose and the moving reflections. The renderer fits short strokes to disconnected sparks and traces the brightness contours of the final flash. Multiplayer holds its lettering one frame longer. Pausing or skipping frames in the game also pauses or skips the effect.
+
+The adapter matches both factions' software pointers separately so a pointer can cover part of a button without hiding its HD label. It updates only the changed area of the cached overlay. Fleet brackets, selection markers, launch lights, rank badges, scroll controls and cost bars use traced contours with the colors of each matched frame. Small panel markings retain their source strokes. Combat includes additional helm, sensor, transporter and communications sprites. The interface shader follows diagonal edges in moving linework.
+
+Unrecognized artwork, clipped pointers, movies and transitions without a complete match keep their original shapes. The CPU renderer and model viewer keep their existing interfaces. No animation or texture from the local archive is stored in the source tree.
+
+Set `DW_UI_TRACE=1` to log detected artwork. To capture the first presented frame, including menus, use `DW_CAPTURE_FIRST=1` together with `DW_CAPTURE`. These options are for renderer diagnostics.
+
+For an installation made before this feature, [update the renderer](#update-the-renderer) once.
+
 ## Model viewer
 
 Run `./viewer.sh` from `games/dominion-wars/` or `./viewer.sh --game dominion-wars` from the repository root. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
@@ -196,6 +220,7 @@ CPU and RAM figures cover the system. GPU load and VRAM cover the whole device. 
 | Example | Effect |
 | --- | --- |
 | `DW_GL33=1 ./launch.sh` | Limit the renderer to OpenGL 3.3. |
+| `DW_HUD_HD=0 ./launch.sh` | Use the original sprites and text sampling. |
 | `DW_DETAIL=1 ./launch.sh` | Start with texture detail enabled. |
 | `DW_STATS=full ./launch.sh` | Show full telemetry at launch. |
 | `DW_STATS=fps ./launch.sh` | Show only the FPS counter at launch. |

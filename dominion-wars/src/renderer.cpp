@@ -1,4 +1,6 @@
 #include "protocol.h"
+#include "hud.hpp"
+#include "artwork.hpp"
 #include "planet-mesh.hpp"
 #include "material.hpp"
 #include "sabre-lights.hpp"
@@ -139,17 +141,32 @@ static void run(SDL_Window *win){
     orbit::Profiles profiles;
     hd::Library library;
     const auto body=hull::Profile{}.saved;
+    const auto mode=getenv("DW_HUD_HD");
+    const bool hdUI=!mode||std::string_view(mode)!="0";
+    hud::Fonts fonts;
+    hud::Artwork art;
+    std::unique_ptr<catalog::Archive> archive;
+    if(hdUI||body.mask){
+        try{archive=std::make_unique<catalog::Archive>("rs/bolts/ds9blt.blt");}
+        catch(const std::exception &e){fprintf(stderr,"Archive unavailable: %s\n",e.what());}
+    }
+    if(hdUI&&archive){
+        try{art.prepare(*archive);}
+        catch(const std::exception &e){fprintf(stderr,"Incomplete UI catalog: %s\n",e.what());}
+        try{fonts.prepare(*archive);}
+        catch(const std::exception &e){fprintf(stderr,"Original bitmap text: %s\n",e.what());}
+    }
     std::unique_ptr<hull::Model> ship;
-    if(body.mask){
+    if(body.mask&&archive){
         try{
-            catalog::Archive archive("rs/bolts/ds9blt.blt");
-            ship=std::make_unique<hull::Model>(archive);
+            ship=std::make_unique<hull::Model>(*archive);
             ship->prepare(body.level());
         }catch(const std::exception &e){
             fprintf(stderr,"Sabre hull unavailable: %s\n",e.what());
             ship.reset();
         }
     }
+    archive.reset();
     const auto lights=sabre::Profile{}.saved;
     const auto levels=lights.levels();
     std::unordered_set<GLuint> sabres;
@@ -166,6 +183,7 @@ static void run(SDL_Window *win){
     std::unordered_map<GLuint,int> planets;
     const auto &moon=library.pack[hd::Moon];
     std::unordered_set<GLuint> highClouds,originals;
+    const unsigned layerFlags=retro::gl::ClampU|retro::gl::ClampV|(hdUI?retro::gl::Interface:0u);
     int ready=1;
     reply(&ready,4);
     std::vector<Point> vertices;
@@ -177,6 +195,7 @@ static void run(SDL_Window *win){
     unsigned frame=0;
     Uint64 start=0;
     auto capture=getenv("DW_CAPTURE");
+    bool firstCapture=getenv("DW_CAPTURE_FIRST")!=nullptr;
     static const Point quad[]={{0,0,0,1,~0u,0,0,0},{800,0,0,1,~0u,0,1,0},{800,600,0,1,~0u,0,1,1},
                                 {0,0,0,1,~0u,0,0,0},{800,600,0,1,~0u,0,1,1},{0,600,0,1,~0u,0,0,1}};
     while(fread(&p,sizeof(p),1,stdin)==1){
@@ -184,6 +203,8 @@ static void run(SDL_Window *win){
             if(p.w<=0||p.h<=0||p.w>4096||p.h>4096)throw std::runtime_error("textura");
             raw.resize(p.w*p.h);
             readData(raw.data(),raw.size()*2);
+            if(hdUI&&p.op==MENU)art.menu(raw,p.w,p.h);
+            if(hdUI&&(p.op==MENU||p.id==1))fonts.update(raw,p.op==MENU);
             GLuint &tex=textures[p.id];
             if(!tex)glGenTextures(1,&tex);
             glBindTexture(GL_TEXTURE_2D,tex);
@@ -214,7 +235,9 @@ static void run(SDL_Window *win){
                 }
             }
             std::string key;
-            bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,(planetMode>=0||orbital||ship||lights.mask||usingHD||!settings.cloudLayer)?&key:nullptr);
+            bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,(hdUI||planetMode>=0||orbital||ship||lights.mask||usingHD||!settings.cloudLayer)?&key:nullptr);
+            if(hdUI&&!overridePNG&&!key.empty()&&!hud::button(key,pixels,p.w,p.h))
+                art.upgrade(key,pixels,p.w,p.h);
             int slot=hd::match(key);
             if(slot==hd::Sabre&&(lights.mask||ship))sabres.insert(tex);
             if(!overridePNG&&slot>=0&&library.pack[slot].size&&library.pack[slot].mask)
@@ -248,7 +271,11 @@ static void run(SDL_Window *win){
             if(!p.flags){
                 region(0,0,800,600,false);
                 canvas.begin(quad,6,800,600);
-                canvas.draw(0,6,textures.at(0),384);
+                canvas.draw(0,6,textures.at(0),layerFlags);
+                if(auto layer=art.overlay()){
+                    canvas.draw(0,6,layer,retro::gl::Premultiplied|retro::gl::ClampU|retro::gl::ClampV);
+                    ++calls;triangles+=2;
+                }
                 frame=0;
             }else{
                 if(!frame)start=SDL_GetPerformanceCounter();
@@ -297,9 +324,9 @@ static void run(SDL_Window *win){
                             post->begin(shipBloom);
                             processing=true;
                         }
-                        geometry|=depth;
                         emitted|=c.op==DRAW && (c.flags&(retro::gl::Add|retro::gl::AlphaAdd));
                     }
+                    geometry|=world&&depth;
                     region(c.x,c.y,c.w,c.h,world);
                     if(c.op==CLEAR){
                         glDepthMask(GL_TRUE);
@@ -311,6 +338,8 @@ static void run(SDL_Window *win){
                         auto match=world?planets.find(d.texture):planets.end();
                         if(match!=planets.end()&&match->second==126&&!settings.cloudLayer)continue;
                         unsigned effects=world&&!originals.count(d.texture)?overlay.modules(c.flags,d.texture):0u;
+                        if(hdUI&&d.texture&&!depth&&!(c.flags&retro::gl::Lines)&&
+                           (!world||geometry))effects|=layerFlags;
                         if(match!=planets.end()&&planetMode>=0)
                             effects=(effects&~retro::gl::Linear)|planet::modes[planetMode];
                         auto material=materials.find(d.texture);
@@ -364,17 +393,24 @@ static void run(SDL_Window *win){
                 composite();
                 canvas.begin(quad,6,800,600);
                 region(0,0,800,414,true);
-                canvas.draw(0,6,textures.at(1),384);
+                canvas.draw(0,6,textures.at(1),layerFlags);
                 region(0,414,800,186,false);
-                canvas.draw(0,6,textures.at(1),384);
+                canvas.draw(0,6,textures.at(1),layerFlags);
                 if(frame%120==0){
                     double dt=double(SDL_GetPerformanceCounter()-start)/SDL_GetPerformanceFrequency();
                     fprintf(stderr,"Misión cuadro %u, %zu vértices, %zu lotes, %.1f FPS\n",frame,vertices.size(),draws.size(),frame/dt);
                 }
             }
 
+            if(hdUI){
+                auto textTriangles=fonts.draw(canvas);
+                calls+=textTriangles!=0;
+                triangles+=textTriangles;
+                if(!p.flags&&art.drawCursor(canvas)){++calls;triangles+=2;}
+            }
             overlay.finish(canvas,W,H,calls,triangles);
-            if(capture&&(frame==100||frame==300)){
+            if(capture&&(firstCapture||frame==100||frame==300)){
+                firstCapture=false;
                 std::vector<unsigned char> data(W*H*4);
                 ctx.readBGRA(data.data(),W,H);
                 auto s=SDL_CreateRGBSurfaceWithFormatFrom(data.data(),W,H,32,W*4,SDL_PIXELFORMAT_ARGB8888);
