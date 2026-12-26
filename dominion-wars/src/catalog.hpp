@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cctype>
 #include <cstdint>
@@ -22,12 +23,14 @@ constexpr Item ships[]={
     {55,15,"Sabre"},{32,39,"Defiant"},{34,27,"Akira"},{31,27,"Achilles"},
     {36,30,"Galaxy"},{38,27,"Deep Space Nine"},{39,27,"Galor"},
     {41,15,"B’rel"},{43,12,"Vor’cha"},{52,15,"Negh’Var"},
-    {44,15,"Jem’Hadar Warship"},{45,18,"Jem’Hadar Fighter"},{49,15,"Jem’Hadar Strike"}
+    {44,15,"Jem’Hadar Warship"},{45,18,"Jem’Hadar Fighter"},{49,15,"Jem’Hadar Strike"},
+    {40,12,"Hideki"},{64,12,"Carguero"}
 };
 struct Vertex {float x,y,z,nx,ny,nz,u,v;};
 struct Image {int w,h;std::vector<uint32_t> pixels;};
-struct Part {unsigned image;std::vector<Vertex> triangles;};
-struct Model {std::vector<Image> images;std::vector<Part> parts;};
+using Damage=std::array<unsigned,4>;
+struct Part {unsigned image;std::vector<Vertex> triangles;unsigned section=0;};
+struct Model {std::vector<Image> images;std::vector<Part> parts;std::vector<std::string> names;int group=0;};
 
 inline void require(bool valid){
     if(!valid)throw std::runtime_error("Invalid or unsupported Dominion Wars asset");
@@ -105,6 +108,11 @@ class Archive {
         img.pixels.reserve(w*h);
         for(size_t k=24;k<bitmap.size();++k){
             unsigned col=0xff000000;
+            // Akira's critical atlas uses 255 as black beyond its 255 colors.
+            if(group==34&&palette.size()==771&&bitmap[k]==255){
+                img.pixels.push_back(col);
+                continue;
+            }
             for(int c=0;c<3;++c){
                 int value=palette.at(6+3*bitmap[k]+c);
                 // Match the game's rounded RGB555 upload exactly.
@@ -130,8 +138,8 @@ public:
     int type(int group,int index)const{return file.at(record(group,index)+3);}
     Bytes resource(int group,int index,int type)const{return get(group,index,type);}
     Bytes font(int index)const{return get(20,index,22);}
-    Model load(Item item)const{
-        Model model;
+    Model load(Item item,Damage damage={})const{
+        Model model;model.group=item.group;
         int g=item.group;
         auto data=get(g,item.index,27);
         std::map<std::string,Bytes> refs;
@@ -142,22 +150,31 @@ public:
         }
         std::map<std::string,unsigned> ids;
         require(data.word(4)==22);
-        // Mesh offsets are relative to byte four. Fleet meshes store four
-        // intact parts first, followed by damage variants and lower LODs.
+        // Fleet meshes have three LODs, each with four damage stages
+        // of four independently swappable sections. Stay in the first LOD.
         size_t meshes=data.word(60);
         require(meshes==1||meshes==48);
-        for(int k=0;k<(meshes==1?1:4);++k){
+        require(meshes==48||damage==Damage{});
+        for(unsigned section=0;section<(meshes==1?1:4);++section){
+            require(damage[section]<4);
+            unsigned k=4*damage[section]+section;
             size_t m=4+data.word(56)+40*k,base=data.word(m)+4;
             require(data.word(m+12)<=256);
             for(size_t j=0;j<data.word(m+12);++j){
                 size_t draw=4+data.word(m+8)+j*12;
-                auto name=data.name(4+data.word(data.word(draw)+12));
+                size_t path=data.word(data.word(draw)+12);
+                auto name=path?data.name(4+path):std::string{};
                 if(!ids.count(name)){
-                    require(refs.count(name));
                     ids[name]=model.images.size();
-                    model.images.push_back(decode(g,refs.at(name)));
+                    model.names.push_back(name);
+                    // A null texture path occurs on one Galaxy damage face.
+                    if(!path)model.images.push_back({1,1,{0xff808080}});
+                    else{
+                        require(refs.count(name));
+                        model.images.push_back(decode(g,refs.at(name)));
+                    }
                 }
-                Part part{ids.at(name),{}};
+                Part part{ids.at(name),{},section};
                 size_t count=data.word(draw+8);
                 require(count<=65535&&count%3==0);
                 for(size_t i=0;i<count;++i){

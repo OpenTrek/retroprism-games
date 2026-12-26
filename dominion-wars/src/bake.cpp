@@ -1,4 +1,5 @@
 #include "material.hpp"
+#include "emitters.hpp"
 #include "catalog.hpp"
 #include <filesystem>
 #include <png.h>
@@ -91,6 +92,10 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                 // Filtered hull seams and brushed panels inspired by ARM scene3d.
                 float blue=ramp(.13f,.50f,b-r),red=ramp(.19f,.52f,r-g);
                 float window=ramp(.55f,.82f,l)*ramp(.023f,.11f,r-b);
+                if(slot!=Sabre){
+                    auto lamps=emitters(groups[slot],slot-primary(slot),x/8,y/8,img.pixels.data());
+                    red=lamps[0]/255.f;blue=lamps[1]/255.f;window=lamps[2]/255.f;
+                }
                 float paint=1-std::max({blue,red,window});
                 int row=y/32,col=(x+16*(row%2))/64;
                 float panel=noise(col,row)-.5f;
@@ -99,6 +104,7 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                 h=.2f+.55f*l+paint*(.086f*panel-.11f*seam+.015f*grain);
                 rough[i]=byte(.42f+.18f*panel+.13f*(1-paint)+.095f*grain);
                 metal[i]=byte(paint*(.54f+.27f*panel+.16f*(1-l)));
+                if(slot==Hideki||slot==HidekiPanels){red=std::max(red,blue*.7f);blue=0;}
                 light[3*i]=byte(.87f*red+window+.06f*blue);
                 light[3*i+1]=byte(.14f*red+.85f*window+.56f*blue);
                 light[3*i+2]=byte(.08f*red+.48f*window+blue);
@@ -129,18 +135,20 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
 }
 void bake(){
     fs::create_directories("materials");
-    constexpr catalog::Item items[]={catalog::worlds[1],catalog::ships[0],catalog::worlds[0]};
-    static_assert(std::size(items)==Count);
+    auto item=[](int group){
+        for(auto entry:catalog::worlds)if(entry.group==group)return entry;
+        for(auto entry:catalog::ships)if(entry.group==group)return entry;
+        throw std::runtime_error("Unknown HD model");
+    };
     for(int i=0;i<Count;++i){
         auto dest=fs::path("materials")/names[i];
         if(fs::exists(dest))continue;
         catalog::Archive archive("rs/bolts/ds9blt.blt");
-        if(items[i].group!=groups[i])throw std::runtime_error("Wrong material source");
-        auto model=archive.load(items[i]);
+        auto model=archive.load(item(groups[i]));
         auto temp=fs::path(dest.string()+".tmp-"+std::to_string(getpid()));
         if(!fs::create_directory(temp))throw std::runtime_error("Cannot stage material");
         try{
-            build(i,model.images.at(0),temp);
+            build(i,model.images.at(i-primary(i)),temp);
             fs::rename(temp,dest);
         }catch(...){fs::remove_all(temp);throw;}
         fprintf(stderr,"Baked %s material at %d x %d\n",names[i],N,N);

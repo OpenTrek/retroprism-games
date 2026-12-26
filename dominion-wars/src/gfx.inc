@@ -13,9 +13,10 @@
     case 329:drawList(a,b,P(c),d,P(r[6]),r[7]);break;
     case 334:case 335:{
         VB *v=P(b);
+        taggedShip=v->ship;
         if(method==335)drawList(a,v->desc[2],v->data,v->desc[3],P(c),d);
         else if(c+d<=v->desc[3])drawList(a,v->desc[2],v->data+32*c,d,NULL,d);
-        break;}
+        taggedShip=0;break;}
     case 338:if(!a)tex=b?((Surf*)b)->back:NULL;break;
     case 339:if(b<32)V(c)=stageState[b];break;
     case 340:if(!a&&b<32)stageState[b]=c;break;
@@ -28,4 +29,7 @@
     case 603:memcpy(A(self)+2,P(a),80);break;
     case 604:memcpy(P(a),A(self)+2,80);break;
     case 605:V(b)=self;break;
-    case 705:processVB((VB*)s,b,c,P(d),r[6]);break;
+    case 705:
+        processVB((VB*)s,b,c,P(d),r[6]);
+        ((VB*)s)->ship=identifyShip();
+        break;

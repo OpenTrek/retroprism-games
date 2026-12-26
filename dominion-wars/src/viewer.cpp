@@ -1,4 +1,6 @@
 #include "catalog.hpp"
+#include "damage.hpp"
+#include "impacts.hpp"
 #include "planet-mesh.hpp"
 #include "material.hpp"
 #include "sabre-lights.hpp"
@@ -84,9 +86,9 @@ struct Object {
         glDeleteTextures(originals.size(),originals.data());
         originals.clear();
     }
-    void load(Archive &archive,Item item,retro::Mods &mods){
+    void load(Archive &archive,Item item,retro::Mods &mods,const Damage *damage=nullptr){
         clear();
-        model=archive.load(item);
+        model=archive.load(item,damage?*damage:Damage{});
         replaced=false;
         originalW=model.images.front().w;
         originalH=model.images.front().h;
@@ -98,7 +100,7 @@ struct Object {
             // Mods may replace the pixels and change dimensions. Keep A on
             // the original archive even when a replacement is installed.
             auto candidate=img;
-            if(mods.replace(candidate.pixels,candidate.w,candidate.h)){
+            if(!damage&&mods.replace(candidate.pixels,candidate.w,candidate.h)){
                 replaced=true;
                 glGenTextures(1,&originals[i]);
                 glBindTexture(GL_TEXTURE_2D,originals[i]);
@@ -125,11 +127,124 @@ struct Object {
     }
 };
 
+struct DamagePreview {
+    Object ship;
+    Damage stages{};
+    damage::Impacts impacts;
+    std::vector<Point> projected;
+    bool active()const{return stages!=Damage{}||!impacts.scars.empty();}
+    void fire(float x,float y,float seconds){
+        if(projected.empty())return;
+        auto hit=damage::pick(ship.model,projected,{ship.x,ship.y,ship.z},ship.scale,x,y,seconds);
+        if(hit)impacts.add(*hit);
+    }
+    template<class Turn>
+    void bindImpacts(Canvas &canvas,Turn turn,float x,float y,float radius,float seconds)const{
+        std::array<float,damage::Impacts::limit*8> data;
+        unsigned offset=0;
+        for(auto &s:impacts.scars){
+            for(float f:{s.center.x,s.center.y,s.center.z,s.radius(),s.normal.x,s.normal.y,s.normal.z,
+                         std::exp(-1.5f*std::max(0.f,seconds-s.time))})data[offset++]=f;
+        }
+        // The view transform is orthogonal. Its transpose takes camera
+        // positions back to the exact local frame used for picking.
+        auto a=turn(1,0,0),b=turn(0,1,0),c=turn(0,0,1);
+        float basis[]={a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2]};
+        canvas.impacts(impacts.scars.size(),data.data(),basis,x,y,radius,effects);
+    }
+    unsigned effects=damage::all;
+    std::vector<GLuint> fields;
+    std::array<damage::Vent,4> vents{};
+    ~DamagePreview(){glDeleteTextures(fields.size(),fields.data());}
+
+    void load(Archive &archive,Item item,retro::Mods &mods,const Object &subject){
+        projected.clear();
+        ship.load(archive,item,mods,&stages);
+        // Losing a nacelle must not recenter or resize the surviving hull.
+        ship.x=subject.x;ship.y=subject.y;ship.z=subject.z;ship.scale=subject.scale;
+        glDeleteTextures(fields.size(),fields.data());
+        fields.assign(ship.model.images.size(),0);
+        vents={};
+        // A mod can change the intact atlas resolution. Use the archive pair
+        // for the comparison even when the material page displays a mod.
+        auto stock=subject.replaced?archive.load(item):Model{};
+        const auto &clean=subject.replaced?stock:subject.model;
+        for(size_t i=0;i<fields.size();++i){
+            auto original=damage::reference(clean,ship.model.names[i]);
+            if(!original)continue;
+            auto field=damage::mask(*original,ship.model.images[i]);
+            if(!field.w)continue;
+            for(auto &part:ship.model.parts)
+                if(part.image==i&&stages[part.section])damage::locate(vents[part.section],part,field);
+            glGenTextures(1,&fields[i]);
+            glBindTexture(GL_TEXTURE_2D,fields[i]);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,field.w,field.h,0,GL_RGBA,GL_UNSIGNED_BYTE,field.pixels.data());
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        }
+    }
+
+    // Streaks leave the breach along the local surface normal. Project
+    // their endpoints like hull vertices and depth-test against the hull.
+    template<class Turn>
+    void sparks(Canvas &canvas,Turn turn,float x,float y,float radius,float seconds)const{
+        std::vector<Point> streaks;
+        for(unsigned i=0;i<vents.size()+impacts.scars.size();++i){
+            std::array<float,3> origin,normal;
+            unsigned count=0;
+            if(i<vents.size()){
+                const auto &v=vents[i];
+                if(!v.score)continue;
+                origin=turn((v.x-ship.x)*ship.scale,(v.y-ship.y)*ship.scale,(v.z-ship.z)*ship.scale);
+                normal=turn(v.nx,v.ny,v.nz);
+                count=9+6*stages[i];
+            }else{
+                const auto &s=impacts.scars[i-vents.size()];
+                origin=turn(s.center.x,s.center.y,s.center.z);
+                normal=turn(s.normal.x,s.normal.y,s.normal.z);
+                count=unsigned((8+4*s.strength)*std::max(0.f,1.f-(seconds-s.time)/2.f));
+            }
+            if(normal[2]<-.1f)continue;
+            for(unsigned k=0;k<count;++k){
+                float seed=37.1f*i+k*7.39f;
+                float time=seconds*(1.32f+.31f*std::sin(seed))+seed;
+                float age=time-std::floor(time);
+                auto velocity=turn(.11f*std::sin(seed+1),.11f*std::cos(seed),.105f*std::sin(seed*4));
+                auto point=[&](float t,unsigned color){
+                    auto p=origin;
+                    for(int j=0;j<3;++j)p[j]+=t*(velocity[j]+(.20f+.09f*std::cos(seed*8))*normal[j]);
+                    float q=1.f/(1.f-p[2]*.13f);
+                    return Point{x+p[0]*radius*q,y-p[1]*radius*q,.499f-p[2]*.4f,q,color,0,0,0};
+                };
+                unsigned power=unsigned(255*(1-age*age));
+                auto tip=point(age,0xff000000u|(power<<16)|((power*4/5)<<8)|(power/3));
+                auto tail=point(std::max(0.f,age-.093f),0xff000000u|((power/2)<<16)|((power/5)<<8));
+                float dx=tip.x-tail.x,dy=tip.y-tail.y;
+                float size=std::clamp(radius*.0046f,1.2f,2.8f)/std::max(1.f,std::hypot(dx,dy));
+                auto other=tip;
+                tip.x+=dy*size;tip.y-=dx*size;
+                other.x-=dy*size;other.y+=dx*size;
+                streaks.insert(streaks.end(),{tail,tip,other});
+            }
+        }
+        if(streaks.empty())return;
+        canvas.begin(streaks.data(),streaks.size(),W,H);
+        canvas.draw(0,streaks.size(),0,Depth|Add);
+    }
+};
+
 struct Viewer {
+    const bool checkMode;
     Archive archive{"rs/bolts/ds9blt.blt"};
     retro::Mods mods;
     Object subject,cloud;
-    hd::Library library;
+    DamagePreview damageView;
+    bool damagePage=false,aiming=false;
+    int aimX=0,aimY=0;
+    bool showingDamage()const{return damagePage&&!originalOnly;}
+    // Match the game's target resolution, independent of viewer window size.
+    hd::Library library{1920,1080};
     int slot=-1;
     bool materialPage=false,orbitPage=false,originalOnly=false;
     orbit::Profiles profiles;
@@ -139,14 +254,19 @@ struct Viewer {
     bool lightPage=false,hullPage=false;
     bool shipPage()const{return lightPage||hullPage;}
     void switchShipPage(bool geometry){
+        damagePage=false;
         if(geometry){hullPage=!hullPage;lightPage=false;}
         else{lightPage=!lightPage;hullPage=false;}
     }
-    bool sabreModel()const{return fleet&&item().group==hd::groups[hd::Sabre];}
+    bool hdShip()const{return fleet&&hd::ship(slot);}
     void bowView(){
         yaw=3.58f;pitch=.5f;zoom=1;panX=panY=0;dirty=true;
     }
-    bool animateShip()const{return sabreModel()&&!originalOnly&&!wire&&(lighting.preview.mask&3);}
+    bool animateShip()const{
+        if(showingDamage())return !wire&&damageView.active()&&
+            (damageView.effects&(damage::Heat|damage::Sparks));
+        return hdShip()&&!originalOnly&&!wire&&(lighting.preview.mask&3);
+    }
     std::unique_ptr<PostProcess> glow;
     int glowWidth=0,glowHeight=0;
     orbit::Profile *profile(){return fleet?nullptr:profiles.find(item().group);}
@@ -155,16 +275,23 @@ struct Viewer {
         if(orbitPage){orbitPage=false;materialPage=true;}
         else materialPage=!materialPage;
     }
-    bool hasPack()const{return slot>=0&&library.pack[slot].size>0;}
-    bool materialUI()const{return !shipPage()&&!orbitPage&&hasPack()&&(fleet||materialPage);}
-    void variant(){
+    bool hasPack()const{return slot>=0&&library.pack[slot].size>0&&(!fleet||materialPage);}
+    bool materialUI()const{return !damagePage&&!shipPage()&&!orbitPage&&hasPack()&&(fleet||materialPage);}
+    void variant(unsigned choice){
         auto &pack=library.pack[slot];
-        if(!pack.available4K){message="Falta la textura 4K";return;}
-        if(pack.mask&hd::fourK)pack.mask&=~hd::fourK;
-        else if(pack.load4K(slot))pack.mask|=hd::fourK|1u;
-        else message="No se pudo abrir la textura 4K";
+        if(!pack.available4K&&!(choice==hd::scaled&&pack.prefer2K)){message="Falta la textura 4K";return;}
+        bool disable=pack.mask&choice;
+        pack.mask&=~hd::variants;
+        if(disable)return;
+        for(int i=0;i<hd::sheets(slot);++i){
+            if(!library.pack[slot+i].load4K(slot+i,choice==hd::scaled)){
+                message="No se pudo abrir la textura 4K";return;
+            }
+        }
+        pack.mask|=choice|1u;
     }
     void toggle(int row){
+        if(damagePage){damageView.effects^=1u<<row;return;}
         if(hullPage){body.preview.mask^=1u<<row;return;}
         if(lightPage){lighting.preview.mask^=1u<<row;return;}
         if(orbitPage){
@@ -176,9 +303,14 @@ struct Viewer {
         if(!materialUI()){fx^=planet::modules[row].bit;return;}
         auto &mask=library.pack[slot].mask;
         mask^=1u<<row;
-        if(!row)mask&=~hd::fourK;
+        if(!row)mask&=~hd::variants;
     }
     void apply(bool restore){
+        if(damagePage){
+            if(restore&&!originalOnly)setDamage(-1,0);
+            return;
+        }
+        if(checkMode)throw std::runtime_error("Viewer check attempted to save a profile");
         if(originalOnly){
             if(profile())message=profile()->setOriginal(!restore)?"Guardado para el próximo inicio":"No se pudo guardar";
             dirty=true;
@@ -219,6 +351,10 @@ struct Viewer {
         degrees=(degrees+increment+360)%360;
     }
     void toggleAll(){
+        if(damagePage){
+            damageView.effects=damageView.effects==damage::all?0:damage::all;
+            return;
+        }
         if(shipPage()){
             auto &mask=hullPage?body.preview.mask:lighting.preview.mask;
             mask=mask==sabre::all?0:sabre::all;
@@ -244,16 +380,38 @@ struct Viewer {
     }
     void select(bool ship,int number){
         originalOnly=false;fleet=ship;index=(number+count())%count();
-        if(!sabreModel())lightPage=hullPage=false;
+        if(!fleet)damagePage=false;
+        damageView.impacts={};
+        aiming=false;
+        this->ship.reset();
+        lightPage=hullPage=false;
         if(!profile())orbitPage=false;
         else originalOnly=profile()->original;
         subject.load(archive,item(),mods);
+        if(damagePage)reloadDamage();
         slot=subject.replaced?-1:hd::slotForGroup(item().group);
         materialPage=slot>=0&&library.pack[slot].load(slot);
+        if(hdShip()){
+            for(int n=0;n<hd::sheets(slot);++n)
+                library.pack[slot+n].prepareLamps(slot+n,subject.model.images.at(n).pixels.data());
+            lighting=sabre::Profile(hd::names[slot]);
+            body=hull::Profile(hd::names[slot]);
+            // Selection reloads both profiles, including on keyboard navigation.
+            // Each check starts with default levels and all effects off.
+            if(checkMode){
+                lighting.preview={};
+                body.preview={};
+            }
+            for(int n=1;n<hd::sheets(slot);++n){
+                auto &second=library.pack[slot+n];
+                materialPage=second.load(slot+n)&&materialPage;
+                library.pack[slot].available4K&=second.available4K;
+            }
+        }
         if(slot>=0&&!materialPage)fprintf(stderr,"Material unavailable: %s\n",hd::names[slot]);
         message.clear();reset();
     }
-    explicit Viewer(int gl):version(gl){
+    Viewer(int gl,bool checking):checkMode(checking),version(gl){
         clouds=saved.cloudLayer;
         bg.sky();cloud.load(archive,{126,3,"Clouds"},mods);
         select(false,0);
@@ -280,6 +438,80 @@ struct Viewer {
     }
     static constexpr int menuX=W-268, menuY=202, rowY=menuY+46;
     static constexpr int lightRow=80;
+    void reloadDamage(){
+        damageView.load(archive,item(),mods,subject);
+        dirty=true;
+    }
+    void toggleDamage(){
+        damagePage=!damagePage;
+        lightPage=hullPage=false;
+        if(damagePage)reloadDamage();
+        dirty=true;
+    }
+    void setDamage(int section,unsigned stage){
+        if(section<0&&stage==0)damageView.impacts={};
+        if(section<0)damageView.stages.fill(stage);
+        else damageView.stages[section]=stage;
+        reloadDamage();
+    }
+    static constexpr int damageRows=rowY+64,damageFx=damageRows+174;
+    void damagePanel(){
+        auto &t=ui;
+        const int x=menuX;
+        constexpr unsigned colors[]={0x68e5e0,0xffcf72,0xff914f,0xff6961};
+        constexpr const char *sections[]={"Casco","Centro","Lateral A","Lateral B"};
+        constexpr const char *sabreSections[]={"Platillo","Centro","Góndola I","Góndola II"};
+        t.box(x,menuY,244,expanded?504:40,ink,.96);
+        t.box(x,menuY,244,2,colors[2]);
+        t.text(x+14,menuY+27,"DAÑOS   /   FLOTA",14,colors[2],true);
+        t.text(x+192,menuY+27,expanded?"E   −":"E   +",14,white,true);
+        if(expanded){
+            t.text(x+13,rowY+11,"DAÑO BASE   /   TODA LA NAVE",12,muted,true);
+            for(unsigned i=0;i<4;++i){
+                bool active=std::all_of(damageView.stages.begin(),damageView.stages.end(),[i](unsigned n){return n==i;});
+                t.box(x+8+58*i,rowY+18,55,32,active?colors[i]:slate);
+                t.text(x+13+58*i,rowY+39,damage::stages[i],12,active?ink:colors[i],true);
+            }
+            for(int i=0;i<4;++i){
+                int y=damageRows+39*i;
+                t.box(x+8,y,228,35,slate);
+                t.text(x+16,y+23,(item().group==55?sabreSections:sections)[i],13,white,true);
+                for(unsigned j=0;j<4;++j){
+                    bool active=damageView.stages[i]==j;
+                    t.box(x+107+j*32,y+3,29,29,active?colors[j]:ink);
+                    t.text(x+117+j*32,y+22,std::to_string(j),13,active?ink:muted,true);
+                }
+            }
+            t.text(x+13,damageFx-2,"EFECTOS   /   B",12,muted,true);
+            for(int i=0;i<4;++i){
+                int y=damageFx+8+40*i;
+                bool on=damageView.effects&(1u<<i);
+                t.box(x+8,y,228,36,on?0x163344:slate);
+                t.text(x+16,y+23,"F"+std::to_string(i+1),13,cyan,true);
+                t.text(x+46,y+23,damage::labels[i],14,on?white:muted,true);
+                t.box(x+202,y+11,26,13,on?cyan:0x445b70);
+                t.box(x+(on?217:204),y+13,9,9,ink);
+            }
+            t.box(x+8,damageFx+172,228,39,0x183752);
+            t.text(x+20,damageFx+197,damageView.effects==damage::all?"T    Apagar efectos":"T    Activar efectos",15,white,true);
+        }
+        t.box(left+815,801,300,42,0x392e23);
+        t.text(left+831,828,"D   Reparar toda la nave",15,gold,true);
+        auto hits=damageView.impacts.history.size();
+        t.box(left+22,202,290,75,ink,.94);
+        t.text(left+38,228,"IMPACTOS    "+std::to_string(hits)+" / "+std::to_string(damage::Impacts::limit),14,gold,true);
+        t.text(left+38,256,hits?"Z    Deshacer último impacto":"Clic para disparar",14,hits?cyan:muted,true);
+        t.text(left+26,877,wire?"Solo visor    ·    W   Salir de la malla para disparar":
+            hits==damage::Impacts::limit?"Límite de impactos    ·    Z   Deshacer    ·    D   Reparar":
+            std::string("Solo visor    ·    Clic ")+(split?"en B":"en el casco")+" para disparar    ·    Repetí el impacto para perforar    ·    − / +   Daño general",15,muted,true);
+    }
+    void damageClick(int x,int y){
+        if(y<rowY)expanded=!expanded;
+        else if(y>=rowY+18&&y<rowY+50&&x>=8&&x<240)setDamage(-1,(x-8)/58);
+        else if(y>=damageRows&&y<damageRows+156&&x>=107&&x<235)setDamage((y-damageRows)/39,(x-107)/32);
+        else if(y>=damageFx+8&&y<damageFx+168)toggle((y-damageFx-8)/40);
+        else if(y>=damageFx+172&&y<damageFx+211)toggleAll();
+    }
     void shipPanel(){
         auto &t=ui;
         const int x=menuX;
@@ -299,7 +531,7 @@ struct Viewer {
                 const unsigned accent=on?(hullPage?cyan:accents[i]):muted;
                 t.box(x+8,y,228,75,on?0x163344:slate);
                 t.text(x+15,y+22,"F"+std::to_string(i+1),13,accent,true);
-                t.text(x+43,y+22,hullPage?hull::labels[i]:sabre::labels[i],14,on?white:muted,true);
+                t.text(x+43,y+22,hullPage?hull::labels[i]:i==0&&item().group!=55&&item().group!=34?"Impulso":sabre::labels[i],14,on?white:muted,true);
                 t.box(x+202,y+10,26,13,on?accent:0x445b70);
                 t.box(x+(on?217:204),y+12,9,9,on?ink:white);
                 t.box(x+16,y+49,78,4,0x394e64);
@@ -315,7 +547,7 @@ struct Viewer {
             t.text(x+20,rowY+352,mask==sabre::all?"T    Apagar todos":"T    Activar todos",15,white,true);
         }
         t.box(left+815,801,300,42,0x392e23);
-        t.text(left+831,828,hullPage?"G   Aplicar casco a Sabre":"G   Aplicar luces a Sabre",15,gold,true);
+        t.text(left+831,828,std::string(hullPage?"G   Aplicar casco a ":"G   Aplicar luces a ")+item().label,15,gold,true);
         t.text(left+26,877,"En el juego    ·    "+std::to_string(__builtin_popcount(savedMask))+
                (hullPage?" / 4    ·    D   Restablecer casco":" / 4    ·    D   Restablecer iluminación"),15,muted,true);
         t.text(left+680,877,message.empty()&&pending?"Cambios sin aplicar":message,15,cyan,true);
@@ -391,10 +623,15 @@ struct Viewer {
         const int y=rowY+280;
         if(hdPage){
             auto &pack=library.pack[slot];
-            bool variant=pack.mask&hd::fourK;
-            t.box(x+8,y+5,228,40,variant?0x453224:slate);
-            std::string current=variant?"4K":(pack.mask&1)?std::to_string(pack.size):"Original";
-            t.text(x+19,y+31,pack.available4K?"K   Textura    ·    "+current:"K   Sin variante 4K",15,variant?gold:muted,true);
+            if(pack.available4K||pack.prefer2K){
+                for(int i=0;i<2;++i){
+                    if(!i&&!pack.available4K)continue;
+                    bool active=pack.mask&(i?hd::scaled:hd::fourK);
+                    int button=x+8+i*116;
+                    t.box(button,y+5,112,40,active?0x453224:slate);
+                    t.text(button+13,y+31,i?"U  1080p":"K    4K",15,active?gold:white,true);
+                }
+            }else t.text(x+19,y+31,"Sin variante 4K",15,muted,true);
         }else{
             t.text(x+14,y+30,"Sol   "+std::to_string(angle)+"°",15,white,true);
             for(int i=0;i<2;++i){
@@ -422,7 +659,7 @@ struct Viewer {
             if(k==fleet)t.box(x,140,129,2,cyan);
         }
         for(int i=0;i<count();++i){
-            int y=159+39*i;
+            int y=159+(fleet?37:39)*i;
             if(i==index){t.box(16,y,262,37,0x193348);t.box(16,y,3,37,gold);}
             t.text(29,y+25,(i<9?"0":"")+std::to_string(i+1),13,i==index?gold:muted,true);
             auto entry=(fleet?ships:worlds)[i];
@@ -441,23 +678,26 @@ struct Viewer {
             t.box(divider,top,1,bottom-top,white,.72);
             t.box(divider-15,723,31,30,0x183752);
             t.text(divider-11,744,"‹  ›",16,cyan,true);
-            t.box(left+24,728,132,34,ink,.92);t.text(left+39,751,"A   Original",15,gold,true);
+            t.box(left+24,728,damagePage?194:132,34,ink,.92);
+            t.text(left+39,751,damagePage?"A   Daño original":"A   Original",15,gold,true);
             t.box(W-169,728,145,34,ink,.92);std::string label=labels[mode];
             if(hasPack()&&(library.pack[slot].mask&1))
-                label=library.pack[slot].mask&hd::fourK?"Color 4K":"Color HD";
+                label=library.pack[slot].mask&hd::scaled?"Color 2K":library.pack[slot].mask&hd::fourK?"Color 4K":"Color HD";
+            if(damagePage)label=damageView.effects?"Daño HD":"Sin efectos";
             t.text(W-154,751,"B   "+label,15,cyan,true);
         }
         t.box(left+22,99,290,92,ink,.8);
         t.text(left+38,133,item().label,23,white,true);
-        auto &img=subject.model.images.front();
+        auto &visible=showingDamage()?damageView.ship:subject;
+        auto &img=visible.model.images.front();
         int triangles=0;
-        for(auto &p:subject.model.parts)triangles+=p.triangles.size()/3;
+        for(auto &p:visible.model.parts)triangles+=p.triangles.size()/3;
         std::string geometry=std::to_string(triangles)+" triángulos";
         if(previewTriangles>unsigned(triangles))
             geometry=std::to_string(triangles)+" → "+std::to_string(previewTriangles)+" tris";
         int resolution=img.w;
-        if(hasPack()&&(library.pack[slot].mask&1))
-            resolution=library.pack[slot].mask&hd::fourK?4096:library.pack[slot].size;
+        if(!damagePage&&hasPack()&&(library.pack[slot].mask&1))
+            resolution=library.pack[slot].colorSize();
         if(originalOnly){
             geometry=std::to_string(triangles)+" triángulos";
             resolution=subject.originalW;
@@ -469,7 +709,8 @@ struct Viewer {
         if(!fleet&&index==0){
             t.box(W-268,99,244,38,ink,.9);
             bool high=!originalOnly&&hasPack()&&!cloud.replaced&&library.pack[slot].useClouds4K();
-            std::string name=originalOnly?"Nubes originales":high?"C   Nubes 4K":"C   Nubes originales";
+            std::string name=originalOnly?"Nubes originales":"C   Nubes originales";
+            if(high)name=library.pack[slot].mask&hd::scaled?"C   Nubes 2K":"C   Nubes 4K";
             t.text(W-254,124,name+((originalOnly||clouds)?"  ON":"  OFF"),15,(originalOnly||clouds)?cyan:muted,true);
         }
         t.box(left,bottom,W-left,1,0x22405a);
@@ -505,7 +746,7 @@ struct Viewer {
             t.box(left+560,21,228,38,orbitPage?cyan:0x183752);
             t.text(left+575,46,orbitPage?"P    Volver":"P    Módulos planetarios",14,orbitPage?ink:cyan,true);
         }
-        if(sabreModel()){
+        if(hdShip()){
             t.box(left+282,21,188,38,lightPage?cyan:0x183752);
             t.text(left+295,46,lightPage?"I    Volver":"I    Iluminación",14,lightPage?ink:cyan,true);
             t.box(left+480,21,168,38,hullPage?cyan:0x183752);
@@ -513,14 +754,19 @@ struct Viewer {
             t.box(left+658,21,178,38,0x183752);
             t.text(left+671,46,"V    Vista de proa",14,cyan,true);
         }
-        if(shipPage())shipPanel();
+        if(fleet){
+            t.box(W-224,99,200,38,damagePage?gold:0x183752);
+            t.text(W-210,124,damagePage?"X   Volver":"X   Daños",15,damagePage?ink:gold,true);
+        }
+        if(damagePage)damagePanel();
+        else if(shipPage())shipPanel();
         else if(orbitPage)orbitPanel();
         else if(materialUI()){
             effectsPanel();
             auto &pack=library.pack[slot];
             t.box(left+815,801,300,42,0x392e23);
             t.text(left+831,828,"G   Aplicar a "+std::string(item().label),15,gold,true);
-            std::string resolution=pack.saved&hd::fourK?"4K":pack.saved&1?std::to_string(pack.size):"Original";
+            std::string resolution=pack.colorLabel(pack.saved);
             t.text(left+26,877,"En el juego    ·    "+resolution+"    ·    "+std::to_string(__builtin_popcount(pack.saved&hd::all))+" / 7    ·    D   Quitar material",15,muted,true);
             t.text(left+680,877,message.empty()&&(pack.mask!=pack.saved||(slot==hd::Moon&&clouds!=saved.cloudLayer))?"Cambios sin aplicar":message,15,cyan,true);
         }else if(!fleet){
@@ -540,10 +786,13 @@ struct Viewer {
         auto turn=[&](float x,float y,float z){
             // The planet meshes use -Y as north, while ships use Z as up.
             if(!fleet){float north=-y;y=z;z=north;}
+            else if(item().group==32||item().group==34||item().group==64){
+                float up=y;y=-z;z=up;
+            }
             float depth=b*x+a*y;
             return std::array<float,3>{a*x-b*y,c*z+d*depth,d*z-c*depth};
         };
-        auto *pack=!originalOnly&&!atmosphere&&hasPack()&&library.pack[slot].mask?&library.pack[slot]:nullptr;
+        auto *pack=!damagePage&&!originalOnly&&!atmosphere&&hasPack()&&library.pack[slot].mask?&library.pack[slot]:nullptr;
         std::vector<Point> points;
         // Expand the cloud shell in all three dimensions. Scaling only the
         // screen axes leaves coplanar patches around the center of the disk.
@@ -562,23 +811,38 @@ struct Viewer {
             points.push_back({cx+panX+p[0]*radius*q,cy+panY-p[1]*radius*q,
                               .5f-p[2]*shell*.4f,q,tint,pack&&fleet?planet::Vec{n[0],n[1],n[2]}.unit().pack():0,v.u,v.v});
         }
+        if(showingDamage())damageView.projected=points;
         Planet enhanced{};
         if(!originalOnly&&!fleet&&!atmosphere&&(fx||pack||orbitSettings().mask))
             enhanced=planet::prepare(points,0,points.size(),preset(),item().group,cx+panX,cy+panY,pack!=nullptr,orbitSettings());
         HullPose pose;
         bool refined=false;
-        if(!originalOnly&&sabreModel()&&body.preview.mask){
-            if(!ship)ship=std::make_unique<hull::Model>(archive);
+        if(!damagePage&&!originalOnly&&hdShip()&&body.preview.mask){
+            if(!ship)ship=std::make_unique<hull::Model>(archive,item());
             ship->prepare(body.preview.level());
             refined=ship->mesh.triangles()&&ship->alignment.fit(points.data(),points.size(),cx+panX,cy+panY,true,pose);
             pose.tint[0]=1;pose.tint[1]=warm?215.f/255:1;pose.tint[2]=warm?100.f/255:1;
         }
         if(!atmosphere)previewTriangles=refined?ship->mesh.triangles():enhanced.triangles();
         canvas.begin(points.data(),points.size(),W,H);
+        bool damaged=showingDamage()&&!wire&&damageView.active();
+        bool lit=!damagePage&&hdShip()&&!wire&&lighting.preview.mask;
         auto pass=[&](int x0,int x1,int filter,bool preview){
             glScissor(sx(x0),height-sy(bottom),sx(x1)-sx(x0),sy(bottom)-sy(top));
+            auto bindSheet=[&](unsigned image){
+                if(!preview||!fleet)return;
+                if(lit)canvas.shipLights(lighting.preview.levels(),seconds,item().group,library.pack[slot+image].lamps);
+                if(!pack)return;
+                auto &sheet=library.pack[slot+image];
+                sheet.mask=pack->mask;
+                sheet.bind(canvas,slot+image,true);
+            };
             if(preview&&refined){
-                canvas.hull(ship->mesh,pose,body.preview.factors(),obj.textures.front(),Depth|WriteDepth|planet::modes[filter]);
+                ship->ranges([&](unsigned image,unsigned first,unsigned count){
+                    bindSheet(image);
+                    canvas.hull(ship->mesh,pose,body.preview.factors(),obj.textures[image],
+                                Depth|WriteDepth|planet::modes[filter],first,count);
+                });
                 return;
             }
             if(preview&&enhanced.count){
@@ -588,15 +852,19 @@ struct Viewer {
             unsigned offset=0;
             for(auto &part:obj.model.parts){
                 unsigned flags=Depth|(atmosphere?Add:WriteDepth)|planet::modes[filter];
+                bindSheet(part.image);
                 GLuint original=obj.originals[part.image];
+                if(preview&&damaged){
+                    unsigned field=damageView.stages[part.section]?damageView.fields[part.image]:0;
+                    canvas.damage(field,damageView.effects,seconds);
+                }
                 canvas.draw(offset,part.triangles.size(),!preview&&original?original:obj.textures[part.image],flags);
                 offset+=part.triangles.size();
             }
         };
         if(originalOnly){pass(left,W,0,false);return;}
         if(split)pass(left,divider,0,false);
-        bool lit=sabreModel()&&!wire&&lighting.preview.mask;
-        bool bloom=lit&&(lighting.preview.mask&8);
+        bool bloom=(lit&&(lighting.preview.mask&8))||(damaged&&(damageView.effects&damage::Heat));
         if(bloom){
             if(!glow||glowWidth!=width||glowHeight!=height){
                 glow=std::make_unique<PostProcess>(canvas.context(),width,height,height);
@@ -606,11 +874,18 @@ struct Viewer {
             // writes to the selected-light attachment and receives the halo.
             glow->begin(true,true);
         }
-        if(lit)canvas.shipLights(lighting.preview.levels(),seconds);
         bool highCloud=atmosphere&&clouds&&!obj.replaced&&hasPack()&&library.pack[slot].useClouds4K();
         if(highCloud)library.pack[slot].bindClouds(canvas);
-        if(pack)pack->bind(canvas,slot,true);
+        if(pack&&!fleet)pack->bind(canvas,slot,true);
+        if(damaged&&!damageView.impacts.scars.empty())
+            damageView.bindImpacts(canvas,turn,cx+panX,cy+panY,radius,seconds);
         if(!atmosphere||clouds)pass(split?divider:left,W,mode,true);
+        if(damaged){
+            canvas.clearImpacts();
+            canvas.damage(0,0,0);
+            if(damageView.effects&damage::Sparks)
+                damageView.sparks(canvas,turn,cx+panX,cy+panY,radius,seconds);
+        }
         if(pack||highCloud)canvas.endMaterial();
         if(lit)canvas.shipLights({},0);
         if(bloom)glow->finish(0,false,false,sx(split?divider:left));
@@ -622,7 +897,7 @@ struct Viewer {
         bg.draw(canvas);
         glEnable(GL_SCISSOR_TEST);
         if(wire&&!originalOnly)glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
-        object(canvas,subject,false);
+        object(canvas,showingDamage()?damageView.ship:subject,false);
         if(!fleet&&!index&&(originalOnly||clouds||split)&&(!wire||originalOnly))object(canvas,cloud,true);
         glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
         glDisable(GL_SCISSOR_TEST);
@@ -631,12 +906,14 @@ struct Viewer {
         if(glGetError())throw std::runtime_error("Viewer OpenGL error");
     }
     void click(int x,int y){
+        aiming=false;
         message.clear();
         if((x>=18&&x<278&&y>=710&&y<746)||(originalOnly&&x>=left+815&&y>=801&&y<843)){
             originalOnly=!originalOnly;
         }else if(x<left){
             if(y>=102&&y<142)select(x>=148,0);
-            if(y>=159&&y<159+39*count())select(fleet,(y-159)/39);
+            int stride=fleet?37:39;
+            if(y>=159&&y<159+stride*count())select(fleet,(y-159)/stride);
         }else if(originalOnly){
             if(profile()&&y>=801&&y<843&&x>=left+25&&x<left+378)apply(false);
             else if(profile()&&y>=801&&y<843&&x>=left+396&&x<left+791)apply(true);
@@ -646,13 +923,19 @@ struct Viewer {
             int col=x-left;
             if(col>=25&&col<605)mode=(col-25)/145;
             else if(col>=613&&col<797)split=!split;
-            else if(col>=815)apply(false);
+            else if(col>=815)apply(damagePage);
         }else if(x>=W-224&&y>=149&&y<187)warm=!warm;
+        else if(fleet&&x>=W-224&&x<W-24&&y>=99&&y<137)toggleDamage();
         else if(!fleet&&!index&&x>=W-268&&y>=99&&y<137)clouds=!clouds;
         else if(profile()&&x>=left+560&&x<left+788&&y>=21&&y<59)orbitPage=!orbitPage;
-        else if(sabreModel()&&x>=left+658&&x<left+836&&y>=21&&y<59)bowView();
-        else if(sabreModel()&&x>=left+282&&x<left+470&&y>=21&&y<59)switchShipPage(false);
-        else if(sabreModel()&&x>=left+480&&x<left+648&&y>=21&&y<59)switchShipPage(true);
+        else if(hdShip()&&x>=left+658&&x<left+836&&y>=21&&y<59)bowView();
+        else if(hdShip()&&x>=left+282&&x<left+470&&y>=21&&y<59)switchShipPage(false);
+        else if(hdShip()&&x>=left+480&&x<left+648&&y>=21&&y<59)switchShipPage(true);
+        else if(damagePage&&x>=left+22&&x<left+312&&y>=202&&y<277){
+            if(y>=233)damageView.impacts.undo();
+        }
+        else if(damagePage&&x>=menuX&&x<menuX+244&&y>=menuY&&y<menuY+(expanded?504:40))
+            damageClick(x-menuX,y);
         else if(shipPage()&&x>=menuX&&x<menuX+244&&y>=menuY&&y<menuY+(expanded?426:40)){
             int offset=y-rowY;
             if(offset<0)expanded=!expanded;
@@ -677,11 +960,14 @@ struct Viewer {
             }
             else if(offset<280)toggle(offset/40);
             else if(offset>=334&&offset<374)toggleAll();
-            else if(materialUI()&&offset>=285&&offset<325)variant();
+            else if(materialUI()&&offset>=285&&offset<325)
+                variant(x<menuX+122?hd::fourK:hd::scaled);
             else if(offset>=287&&offset<321&&x>=menuX+143)rotateSun(x<menuX+191?-15:15);
         }else if(y>=top&&y<bottom){
             sliding=split&&abs(x-divider)<19;
             rotating=!sliding;
+            aiming=damagePage&&!wire&&rotating&&(!split||x>divider);
+            aimX=x;aimY=y;
         }
         dirty=true;
     }
@@ -697,16 +983,25 @@ struct Viewer {
             if(originalOnly&&(k==SDLK_g||k==SDLK_d)){apply(k==SDLK_d);return true;}
             if(originalOnly&&k!=SDLK_ESCAPE&&k!=SDLK_F12&&k!=SDLK_r&&k!=SDLK_l&&
                k!=SDLK_TAB&&k!=SDLK_UP&&k!=SDLK_DOWN&&k!=SDLK_LEFT&&k!=SDLK_RIGHT)return true;
-            if(k==SDLK_v&&sabreModel())bowView();
-            if(k==SDLK_i&&sabreModel())switchShipPage(false);
-            if(k==SDLK_j&&sabreModel())switchShipPage(true);
+            if(k==SDLK_x&&fleet)toggleDamage();
+            if(damagePage){
+                if(k==SDLK_z)damageView.impacts.undo();
+                int step=(k==SDLK_PLUS||k==SDLK_EQUALS||k==SDLK_KP_PLUS)-(k==SDLK_MINUS||k==SDLK_KP_MINUS);
+                if(step){
+                    for(auto &n:damageView.stages)n=std::clamp(int(n)+step,0,3);
+                    reloadDamage();
+                }
+            }
+            if(k==SDLK_v&&hdShip())bowView();
+            if(k==SDLK_i&&hdShip())switchShipPage(false);
+            if(k==SDLK_j&&hdShip())switchShipPage(true);
             if(k==SDLK_p&&profile())orbitPage=!orbitPage;
             if(k==SDLK_h&&!fleet&&hasPack())changeMaterialPage();
-            if(k==SDLK_k&&materialUI())variant();
-            if(shipPage()||!fleet||materialUI()){
+            if((k==SDLK_k||k==SDLK_u)&&materialUI())variant(k==SDLK_k?hd::fourK:hd::scaled);
+            if(damagePage||shipPage()||!fleet||materialUI()){
                 if(k==SDLK_e)expanded=!expanded;
                 if(k==SDLK_t)toggleAll();
-                if(k>=SDLK_F1&&k<=(shipPage()?SDLK_F4:orbitPage?SDLK_F10:SDLK_F7))toggle(k-SDLK_F1);
+                if(k>=SDLK_F1&&k<=((damagePage||shipPage())?SDLK_F4:orbitPage?SDLK_F10:SDLK_F7))toggle(k-SDLK_F1);
                 if(!fleet&&(k==SDLK_MINUS||k==SDLK_KP_MINUS))rotateSun(-15);
                 if(!fleet&&(k==SDLK_PLUS||k==SDLK_EQUALS||k==SDLK_KP_PLUS))rotateSun(15);
             }
@@ -726,11 +1021,18 @@ struct Viewer {
         }
         if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT)
             click(e.button.x*W/width,e.button.y*H/height);
-        if(e.type==SDL_MOUSEBUTTONUP)sliding=rotating=false;
+        if(e.type==SDL_MOUSEBUTTONUP&&e.button.button==SDL_BUTTON_LEFT){
+            if(aiming&&showingDamage()&&!wire&&std::abs(e.button.x*W/width-aimX)<4&&std::abs(e.button.y*H/height-aimY)<4){
+                damageView.fire(aimX,aimY,seconds);
+                dirty=true;
+            }
+            aiming=sliding=rotating=false;
+        }
         if(e.type==SDL_MOUSEMOTION){
             auto m=e.motion;
             if(sliding){divider=std::clamp(m.x*W/width,left+60,W-60);dirty=true;}
-            if(rotating){yaw+=m.xrel*.009f;pitch-=m.yrel*.009f;}
+            if(aiming&&(std::abs(m.x*W/width-aimX)>=4||std::abs(m.y*H/height-aimY)>=4))aiming=false;
+            if(rotating&&!aiming){yaw+=m.xrel*.009f;pitch-=m.yrel*.009f;}
             if(m.state&SDL_BUTTON_RMASK){panX+=m.xrel*float(W)/width;panY+=m.yrel*float(H)/height;}
         }
         if(e.type==SDL_MOUSEWHEEL){
@@ -750,14 +1052,12 @@ void capture(Context &ctx,const std::string &path){
 }
 void run(SDL_Window *win,const char *test){
     Context ctx(win,getenv("DW_GL33")?33:46);
-    Canvas canvas(ctx);
-    Viewer view(ctx.version);
+    Canvas canvas(ctx,Canvas::Mode::Viewer);
+    Viewer view(ctx.version,test!=nullptr);
     if(test){
         for(auto &pack:view.library.pack)pack.mask=0;
         view.originalOnly=view.profiles.moon.original=view.profiles.earth.original=false;
         view.profiles.moon.preview=view.profiles.earth.preview={};
-        view.body.preview={};
-        view.lighting.preview={};
         view.fx=0;view.clouds=true;view.angle=145;view.mode=3;
         auto key=[&](int k){
             SDL_Event e{};
@@ -861,7 +1161,16 @@ void run(SDL_Window *win,const char *test){
         auto ship=globePixels();
         view.fx=0;
         require(globePixels()==ship);
-        for(int slot=0;slot<hd::Count;slot++){
+        auto checkSize=[](GLuint texture,int width){
+            GLint previous=0,w=0,h=0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
+            glBindTexture(GL_TEXTURE_2D,texture);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
+            glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT,&h);
+            glBindTexture(GL_TEXTURE_2D,previous);
+            require(w==width&&h==width);
+        };
+        for(int slot=0;slot<=hd::Moon;slot++){
             view.select(slot==hd::Sabre,slot==hd::Earth?1:0);
             if(view.subject.replaced){
                 fprintf(stderr,"External PNG overrides %s, skipping material check\n",hd::names[slot]);
@@ -916,6 +1225,12 @@ void run(SDL_Window *win,const char *test){
                 key(SDLK_k);view.draw(canvas);capture(ctx,path+"-hd-close.png");
                 key(SDLK_e);key(SDLK_r);key(SDLK_a);
                 require(globePixels()==hdPixels);
+                view.click(Viewer::menuX+175,Viewer::rowY+300);
+                require(pack.mask==(hd::all|hd::scaled)&&globePixels(true)==left);
+                checkSize(pack.color4K,2048);
+                if(pack.clouds4K)checkSize(pack.clouds4K,2048);
+                capture(ctx,path+"-1080p.png");
+                key(SDLK_u);require(pack.mask==hd::all&&globePixels()==hdPixels);
             }
             key(SDLK_t);require(!pack.mask);
         }
@@ -1015,13 +1330,16 @@ void run(SDL_Window *win,const char *test){
         view.click(left+360,42);require(!view.lightPage);
         key(SDLK_i);key(SDLK_t);key(SDLK_DOWN);
         require(!view.lightPage);
-        auto defiant=globePixels();
+        view.select(true,4);
+        auto galaxy=globePixels();
         lights={};key(SDLK_i);
-        require(!view.lightPage&&globePixels()==defiant);
+        require(!view.lightPage&&globePixels()==galaxy);
         view.select(true,0);
         key(SDLK_j);key(SDLK_v);require(view.hullPage);
         view.split=false;
         auto &body=view.body.preview;
+        if(!(body==hull::Settings{}&&lights==sabre::Settings{}))
+            throw std::runtime_error("Sabre check inherited hull or lighting settings after reselection");
         pack.mask=0;
         auto stockHull=globePixels();
         for(int i=0;i<4;i++){
@@ -1064,8 +1382,137 @@ void run(SDL_Window *win,const char *test){
         view.draw(canvas);require(view.previewTriangles==25088);
         key(SDLK_e);key(SDLK_v);key(SDLK_t);require(globePixels()==baseHull);
         view.click(left+515,43);require(!view.hullPage);
-        key(SDLK_j);key(SDLK_t);key(SDLK_DOWN);
-        require(!view.hullPage&&globePixels()==defiant);
+        key(SDLK_j);key(SDLK_t);view.select(true,4);
+        require(!view.hullPage&&globePixels()==galaxy);
+        for(int number:{1,2,13,14}){
+            view.select(true,number);view.split=false;view.pitch=.8f;
+            require(view.hdShip()&&view.hasPack());
+            auto &material=view.library.pack[view.slot];
+            material.mask=0;
+            require(view.lighting.preview==sabre::Settings{}&&view.body.preview==hull::Settings{});
+            auto stock=globePixels();
+            material.mask=hd::all;
+            auto shaded=globePixels();require(shaded!=stock);
+            key(SDLK_k);require((material.mask&hd::fourK)&&globePixels()!=shaded);
+            for(int n=0;n<hd::sheets(view.slot);++n)checkSize(view.library.pack[view.slot+n].color4K,4096);
+            key(SDLK_u);require(material.mask==(hd::all|hd::scaled)&&globePixels()!=shaded);
+            for(int n=0;n<hd::sheets(view.slot);++n)checkSize(view.library.pack[view.slot+n].color4K,2048);
+            key(SDLK_k);require(material.mask==(hd::all|hd::fourK));
+            for(int n=0;n<hd::sheets(view.slot);++n)checkSize(view.library.pack[view.slot+n].color4K,4096);
+            auto fullColor=globePixels();
+            key(SDLK_i);key(SDLK_t);require(view.lightPage&&globePixels()!=fullColor);
+            key(SDLK_j);key(SDLK_t);require(view.hullPage);
+            view.draw(canvas);
+            fprintf(stderr,"Fleet %s %u refined triangles\n",view.item().label,unsigned(view.previewTriangles));
+            require(view.previewTriangles>0);
+            capture(ctx,prefix+"-"+hd::names[view.slot]+"-fleet.png");
+        }
+        // Damage is a viewer-only mode. Both halves share the same damage
+        // geometry, but effects must never affect A or the intact O view.
+        view.select(true,0);view.split=false;view.seconds=.65f;
+        auto intact=globePixels();
+        key(SDLK_x);require(view.damagePage);
+        view.setDamage(-1,2);
+        view.pitch=.91f;view.zoom=1.10f;
+        auto hot=globePixels();
+        capture(ctx,prefix+"-damage-sabre.png");
+        key(SDLK_a);auto leftDamage=globePixels(true);
+        key(SDLK_t);require(!view.damageView.effects&&globePixels(true)==leftDamage);
+        key(SDLK_a);auto cold=globePixels();
+        require(hot!=cold);
+        for(int i=0;i<4;++i){
+            key(SDLK_F1+i);auto pixels=globePixels();
+            size_t count=0;
+            for(size_t j=0;j<pixels.size();++j)count+=pixels[j]!=cold[j];
+            fprintf(stderr,"Damage %d: %zu changed pixels\n",i+1,count);
+            require(count>0);
+            key(SDLK_F1+i);require(globePixels()==cold);
+        }
+        key(SDLK_t);require(globePixels()==hot);
+        view.seconds+=.48f;require(globePixels()!=hot);
+        view.click(Viewer::menuX+215,Viewer::damageRows+39*2+15);
+        require(view.damageView.stages==Damage{2,2,3,2});
+        key(SDLK_a);view.draw(canvas);
+        capture(ctx,prefix+"-damage-split.png");
+        key(SDLK_o);auto unmodified=globePixels();key(SDLK_o);
+        key(SDLK_d);require(view.damageView.stages==Damage{});
+        key(SDLK_o);require(globePixels()==unmodified);key(SDLK_o);
+        key(SDLK_PLUS);require(view.damageView.stages==Damage{1,1,1,1});
+        key(SDLK_MINUS);key(SDLK_a);key(SDLK_x);key(SDLK_r);
+        view.seconds=.65f;
+        require(!view.damagePage&&globePixels()==intact);
+        view.click(W-135,115);
+        for(int i=0;i<view.count();++i){
+            view.select(true,i);
+            for(unsigned level=0;level<=3;++level){
+                view.click(Viewer::menuX+26+58*level,Viewer::rowY+30);
+                require(view.damageView.stages==Damage{level,level,level,level});
+                view.draw(canvas);
+                if((i==0||view.item().group==40)&&level==3){
+                    view.pitch=.86f;view.zoom=1.02f;view.dirty=true;
+                    view.draw(canvas);
+                    capture(ctx,prefix+"-critical-"+std::to_string(view.item().group)+".png");
+                }
+            }
+        }
+        view.select(true,13);
+        require(view.item().group==40);
+        view.damageView.stages={2,1,0,0};view.reloadDamage();
+        view.pitch=.79f;view.yaw=-.32f;view.zoom=1.12f;view.warm=true;
+        view.draw(canvas);capture(ctx,prefix+"-damage-hideki.png");
+        key(SDLK_a);view.draw(canvas);capture(ctx,prefix+"-damage-hideki-split.png");
+        key(SDLK_a);view.select(true,0);view.warm=false;
+        view.damageView.stages={2,0,1,2};view.reloadDamage();
+        view.pitch=.49f;view.yaw=-.26f;view.zoom=1.17f;view.panX=-52;
+        view.draw(canvas);capture(ctx,prefix+"-damage-mixed.png");
+        key(SDLK_d);view.draw(canvas);
+        auto &impacts=view.damageView.impacts;
+        auto shoot=[&](int x,int y){
+            SDL_Event event{};
+            event.button.button=SDL_BUTTON_LEFT;
+            event.button.x=x;event.button.y=y;
+            event.type=SDL_MOUSEBUTTONDOWN;view.handle(event);
+            event.type=SDL_MOUSEBUTTONUP;view.handle(event);
+        };
+        shoot(400,430);require(impacts.history.empty());
+        view.split=true;view.dirty=true;
+        // Keep the shot counter and its undo label out of the sample.
+        auto impactLeft=[&]{
+            view.draw(canvas);
+            std::vector<unsigned> pixels(240*290);
+            glReadPixels(cx-242,H-cy-145,240,290,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            return pixels;
+        };
+        auto leftClean=impactLeft();
+        shoot(975,395);require(impacts.scars.size()==1);
+        require(impactLeft()==leftClean);
+        key(SDLK_a);
+        auto crater=globePixels();
+        capture(ctx,prefix+"-first-hit.png");
+        shoot(975,395);
+        require(impacts.scars.size()==1&&impacts.scars[0].strength==2);
+        require(globePixels()!=crater);
+        key(SDLK_z);require(globePixels()==crater);
+        shoot(975,395);shoot(975,395);shoot(975,395);
+        shoot(792,425);shoot(792,425);shoot(1060,525);shoot(675,375);
+        require(impacts.history.size()==8&&impacts.scars.size()==4);
+        view.seconds+=.23f;
+        view.draw(canvas);capture(ctx,prefix+"-impacts.png");
+        view.yaw+=.62f;view.pitch+=.43f;view.panX=-55;view.seconds+=.48f;
+        view.draw(canvas);capture(ctx,prefix+"-impacts-rotated.png");
+        const auto &hit=impacts.scars.front();
+        auto h=hit.center;
+        float forward=std::sin(view.yaw)*h.x+std::cos(view.yaw)*h.y;
+        float side=std::cos(view.yaw)*h.x-std::sin(view.yaw)*h.y;
+        float up=std::cos(view.pitch)*h.z+std::sin(view.pitch)*forward;
+        float depth=std::sin(view.pitch)*h.z-std::cos(view.pitch)*forward;
+        float size=335.f*view.zoom/(1.f-.13f*depth);
+        auto again=damage::pick(view.damageView.ship.model,view.damageView.projected,
+            {view.subject.x,view.subject.y,view.subject.z},view.subject.scale,
+            cx+view.panX+side*size,cy+view.panY-up*size,view.seconds);
+        require(again&&(again->center-h).dot(again->center-h)<1e-6f);
+        key(SDLK_d);require(impacts.history.empty()&&impacts.scars.empty());
+        key(SDLK_TAB);require(!view.fleet&&!view.damagePage);
         fprintf(stderr,"OpenGL %d: rendered %zu worlds and %zu fleet models\n",ctx.version,std::size(worlds),std::size(ships));
         return;
     }
@@ -1088,6 +1535,10 @@ void run(SDL_Window *win,const char *test){
 }
 }
 int main(int argc,char **argv){
+    if(argc==2&&!strcmp(argv[1],"--bake-2k")){
+        try{hd::bake2K();return 0;}
+        catch(const std::exception &e){fprintf(stderr,"2K bake: %s\n",e.what());return 1;}
+    }
     try{hd::bake();}catch(const std::exception &e){
         fprintf(stderr,"HD bake: %s\n",e.what());
         if(argc==2&&!strcmp(argv[1],"--bake-materials"))return 1;

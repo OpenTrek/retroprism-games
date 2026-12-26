@@ -4,7 +4,7 @@ typedef struct {float x,y,z,q; U color,spec;float u,v;} TL;
 typedef struct {float x,y,z,w;} Clip;
 typedef struct {U size,x,y,w,h;float left,top,width,height,z0,z1;} Viewport;
 typedef struct {float m[4][4];} Matrix;
-typedef struct {U *vt,refs,desc[4];B *data;}VB;
+typedef struct {U *vt,refs,desc[4];B *data;U ship;}VB;
 typedef struct {U *vt,refs;U desc[24];} Param;
 static Viewport view={44,0,0,800,600,-1,1,2,2,0,1};
 static Matrix transform[4],combined;

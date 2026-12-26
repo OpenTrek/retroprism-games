@@ -27,8 +27,9 @@ struct Settings {
 };
 struct Profile {
     Settings saved{},preview{};
-    Profile(){
-        std::ifstream in(file);
+    std::string path;
+    Profile(std::string name="sabre"):path("lighting-"+name+".conf"){
+        std::ifstream in(path);
         std::string key;
         int enabled,strength;
         while(in>>key>>enabled>>strength){
@@ -46,11 +47,11 @@ struct Profile {
         std::string data;
         for(unsigned i=0;i<std::size(keys);i++)
             data+=std::string(keys[i])+((next.mask&(1u<<i))?" 1 ":" 0 ")+std::to_string(next.percent[i])+"\n";
-        char temp[]="lighting-sabre.XXXXXX";
+        char temp[]="lighting.XXXXXX";
         int fd=mkstemp(temp);
         if(fd<0)return false;
         bool wrote=write(fd,data.data(),data.size())==ssize_t(data.size());
-        if(close(fd)||!wrote||std::rename(temp,file)){unlink(temp);return false;}
+        if(close(fd)||!wrote||std::rename(temp,path.c_str())){unlink(temp);return false;}
         saved=preview=next;
         return true;
     }

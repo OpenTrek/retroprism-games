@@ -64,13 +64,14 @@ For an installation made before this feature, [update the renderer](#update-the-
 
 Run `./viewer.sh` from `games/dominion-wars/` or `./viewer.sh --game dominion-wars` from the repository root. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
 
-The catalog includes 14 planets and moons, 12 ships and Deep Space Nine. The viewer reads original triangle indices, positions, normals, UVs and indexed textures, including the intact ship parts at the first level of detail. It uses the same RGB555 conversion, replacement PNG lookup and OpenGL texture sampling as the game. The camera, background and lighting are independent. L approximates the first mission's warm tint. Mission effects, animations and damage states are outside the preview.
+The catalog includes 14 planets and moons, 14 ships (including Hideki and the Federation freighter) and Deep Space Nine. The viewer reads original triangle indices, positions, normals, UVs and indexed textures, including the intact ship parts at the first level of detail. It uses the same RGB555 conversion, replacement PNG lookup and OpenGL texture sampling as the game. The camera, background and lighting are independent. L approximates the first mission's warm tint. The fleet damage preview runs independently of combat.
 
 | Input | Action |
 | --- | --- |
 | Click a row or use arrows | Select a model |
 | Tab | Switch between planets and the fleet |
 | O | Show the original archive model at full width or return to the preview |
+| X | Open or close [fleet damage](#fleet-damage) |
 | J | Configure [Sabre hull geometry and indirect lighting](#sabre-hull) |
 | I / V | Open [Sabre lighting](#sabre-lighting) / see the ship from the bow |
 | P | Open or close the [planet modules](#planet-modules) for Badland Moon and Earth |
@@ -93,9 +94,44 @@ Side A always uses the original geometry and nearest sampling. Side B starts wit
 
 For a quick comparison, select Earth, press T with all effects off, then rotate the sun. On Badland Moon, try C to hide the original clouds while F3 animates the new layer. L, camera position, wireframe and the divider are preview controls. Water and elevation are estimates derived from the texture. Already painted clouds and shadows remain part of the surface.
 
-The global effects panel has one preset for all catalog planets and moons. Previewing changes leaves the saved preset untouched. Older filter-only files remain valid. G and D write only `.local/dominion-wars-usa/planet-filter.conf`. The override follows original texture hashes even when a PNG replaces the image. It takes priority over F1 bilinear filtering for matching world draws. Fleet sampling filters are preview only. Sabre has a separate material preset. Other F1 effects remain independent.
+The global effects panel has one preset for all catalog planets and moons. Previewing changes leaves the saved preset untouched. Older filter-only files remain valid. G and D write only `.local/dominion-wars-usa/planet-filter.conf`. The override follows original texture hashes even when a PNG replaces the image. It takes priority over F1 bilinear filtering for matching world draws. Fleet sampling filters are preview only. Each HD ship has a separate material preset. Other F1 effects remain independent.
 
-To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display available. The hidden window tests each available HD channel and optional 4K variant. It exercises selection, rotation, zoom, wireframe, lighting and filter comparisons. It checks each effect separately, verifies cloud motion and compares the original half and the fleet before and after toggling effects. It renders every model and writes PNG previews with the supplied prefix. Use an absolute prefix in an existing directory.
+To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display available. The hidden window tests each available HD channel and the optional 4K and 1080p variants. Each ship selection starts with default hull and lighting previews during the check. The check cannot save profiles. It exercises selection, rotation, zoom, wireframe, lighting and filter comparisons. It checks each effect separately, verifies cloud motion and compares the original half and the fleet before and after toggling effects. It renders every model and writes PNG previews with the supplied prefix. Use an absolute prefix in an existing directory.
+
+### Combat damage
+
+The USA 1.01 adapter observes the local simulation once per frame. It identifies a ship by its entity slot and creation tick, tags its transformed vertex buffers before texture sorting and sends its projection to the renderer. A new contact effect must refer to a tracked projectile aimed at that ship. A decrease in the target's subsystem integrity must occur in the same observation interval. A shield-only hit, a muzzle flash or the **P** preview cannot create a scar on its own.
+
+The adapter transforms the contact into ship coordinates. The renderer snaps it to the nearest submitted triangle, independently of mirrored UVs. Repeated hits deepen a crater. Heavy hits can breach the plate immediately. Each ship retains up to 24 scars, replacing the oldest at capacity. Offscreen contacts wait for the next visible mesh. Leaving combat clears this visual history. The adapter leaves the simulation, collision mesh, save files and original damage stages alone.
+
+This is a sampled event stream. Beam-only attacks, projectiles born and retired between observations and effects without a confirmed target can be missed. Concurrent hits share the observed damage amount. The hole is a shader cutout without modeled interiors. Use `DW_COMBAT_DAMAGE=0 ./launch.sh` to disable the marks or `DW_TRACE=1 ./launch.sh 2>battle.log` to inspect **Impact** and **Combat** lines. The CPU fallback uses the original damage graphics.
+
+For installations from before combat tracking, rebuild both the i386 adapter and the renderer. From the repository root, replace the image path below with the path to your verified disc. This temporary build preserves existing settings and materials.
+
+```bash
+set -e
+stage=$(mktemp -d)
+python3 games/dominion-wars/prepare.py "/path/to/Dominion Wars.bin" "$stage/game"
+install -m755 "$stage/game"/{renderer,model-viewer,dominion} .local/dominion-wars-usa/
+./viewer.sh --game dominion-wars --bake-materials
+```
+
+### Fleet damage
+
+Choose **Flota** with Tab, select a ship and press **X**. Start with an intact ship and click the hull on side B, or use **A** to work across the full viewport. Drag to rotate. Click the same spot again to break through the plate and widen the opening. The preview keeps up to 24 shots on the selected model. Marks stay attached when you rotate, pan or zoom. Use **Z** to undo the last shot and **D** to repair the whole model.
+
+| Control | Action |
+| --- | --- |
+| Intacto / Leve / Grave / Crítico | Load an archive damage stage for the whole model. Intacto also clears shots. |
+| 0–3 buttons on each section | Change just that section, including broken geometry where available |
+| − / + | Decrease or increase all section stages by one step |
+| F1 / F2 | Toggle scorching and exposed metal |
+| F3 / F4 | Toggle glowing seams with selective bloom and sparks |
+| E / T | Collapse the panel or toggle all four effects |
+| A / O | Compare archive damage against enhanced damage or inspect the intact original |
+| W | Inspect the underlying archive triangles without shader cuts or particles |
+
+The damage page uses the local archive geometry and textures. It temporarily bypasses intact HD packs, ship lighting and hull subdivision. The left half shows the selected archive stages. The right half adds the shader effects and local impacts. A perforation cuts the visible surface in the shader and may reveal the far side of the hull. It does not create interior geometry. Changing the model clears local hits. The preview never writes damage to a game profile or changes combat.
 
 ### Planet modules
 
@@ -124,11 +160,11 @@ For a restrained preview, start with F1, F2, F4 and F6. F3 and F5 share a weathe
 
 ### HD materials
 
-Choose Badland Moon, Earth (Tierra) or Sabre in the viewer. The HD panel opens for these models. On Badland Moon and Earth, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
+Choose Badland Moon, Earth (Tierra), Sabre, Defiant, Akira, Hideki or the Federation freighter (Carguero) in the viewer. The HD panel opens for these models. On Badland Moon and Earth, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
 
 | Material key | Action on side B |
 | --- | --- |
-| F1 | Switch the color map between the original and HD. Turning it off clears the 4K selection. |
+| F1 | Switch the color map between the original and HD. Turning it off clears the 4K or 1080p selection. |
 | F2 | Use tangent-space normals. |
 | F3 | Vary roughness across the surface. |
 | F4 | Enable mineral reflections on Badland Moon, metal reflections on Sabre or wave highlights on Earth. |
@@ -136,19 +172,38 @@ Choose Badland Moon, Earth (Tierra) or Sabre in the viewer. The HD panel opens f
 | F6 | Use the height gradient for surface relief. |
 | F7 | Show thermal fissures on Badland Moon, illuminated windows and engines on Sabre or night lights on Earth. |
 | T | Toggle all seven maps. |
-| K | Switch between the external 4K color map and the local HD color map. Other map switches stay unchanged. |
+| K | Switch between the 4K color map and the local HD color map. Other map switches stay unchanged. |
+| U | Use the 1080p preset. Press U again to return to the local HD color map. |
 | A / E | Toggle the comparison divider / collapse the panel. |
 | G / D | Save the selected material / remove its override at the next launch. |
 
-The default is off. Each model has its own file in the private installation, named `material-badland-moon.conf`, `material-earth.conf` or `material-sabre.conf`. To compare the two higher resolutions, press T from the default state and then K. Press G on the model you want to apply. Filters 1–4 control the legacy texture path. HD maps use trilinear mipmaps.
+Each model has its own file in the private installation, named `material-<model>.conf`. To compare the two higher resolutions, press T from the default state and then K. Press G on the model you want to apply. Filters 1–4 control the legacy texture path. HD maps use trilinear mipmaps.
 
-The first viewer run builds local 2048 × 2048 packs from your archive. You can also run `./viewer.sh --bake-materials` without a display. The baker skips existing directories. All three packs live under `.local/dominion-wars-usa/materials/`. Keep them private. The baked maps estimate material properties from color and procedural detail. Cloud cover, light placement and water boundaries are approximate.
+At 1920 × 1080 the game and viewer prefer prebuilt `diffuse-2k.png` files for 4K profiles and models without a profile. New models start with only the color map enabled. A saved local HD selection or disabled override stays as configured. Automatic selection requires every sheet of the model. The viewer uses the game's target size even when you resize its window. **K** previews the full 4K source. At 1080p a saved 4K profile still uses the smaller files when available. **U** selects 2K explicitly. Press **G** to save the current selection.
+
+Run `./viewer.sh --bake-2k` to create missing 2048 × 2048 copies alongside the private 4K files, including `clouds-2k.png` for Badland Moon. This command runs without a display, verifies the exported pixels and skips existing files. It uses the same 2 × 2 box filter as the in-memory fallback. The 2K texture and its mipmaps use one quarter of the GPU memory of the 4K version. Direct loading avoids decoding the 4K source. If a selected 2K file is missing or invalid, the 1080p preset can still downsample the full source in memory. The baked local HD color map is independent.
+
+The first viewer run builds local 2048 × 2048 packs from your archive. You can also run `./viewer.sh --bake-materials` without a display. The baker skips existing directories. The packs live under `.local/dominion-wars-usa/materials/`. Keep them private. The baked maps estimate material properties from color and procedural detail. Cloud cover, light placement and water boundaries are approximate.
 
 To customize a pack, copy its directory to `games/dominion-wars/mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth uses the metallic channel as its ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
 
-Optional 4096 × 4096 color maps live outside the checkout. Set `DW_MATERIALS_4K` to a directory containing `<model>/diffuse-4k.png` for any of `badland-moon`, `earth` and `sabre`. The default directory is `../retroprism-materials/dominion-wars` relative to the repository root. The other six maps stay at the pack resolution. A missing or invalid variant falls back to the local HD color map. Avoid committing any texture generated from the original game.
+Optional 4096 × 4096 color maps live outside the checkout. Set `DW_MATERIALS_4K` to a directory containing `<model>/diffuse-4k.png` for any pack directory. The default directory is `../retroprism-materials/dominion-wars` relative to the repository root. The other six maps stay at the pack resolution. Defiant, Akira, Hideki and the freighter can also generate a 4096 × 4096 color texture in memory from a 2048 × 2048 pack, with brushed surface detail. This procedural enlargement uses the original layout. External 4K files take priority. Invalid external maps fall back to the HD color map. Avoid committing any texture generated from the original game.
 
-Badland Moon appears in the first mission. K also selects the optional grayscale `badland-moon/clouds-4k.png` at 4096 × 4096. C controls the separate cloud layer and G saves its visibility from the HD or global effects panel. Without the optional map the original clouds remain available. The animated F3 clouds on the planet effects panel are independent. F7 on the material panel adds a procedural amber glow to some dark basins. Disable it for a cooler surface.
+Badland Moon appears in the first mission. K also selects the optional grayscale `badland-moon/clouds-4k.png` at 4096 × 4096. U uses its 2048 × 2048 counterpart as well. C controls the separate cloud layer and G saves its visibility from the HD or global effects panel. Without the optional map the original clouds remain available. The animated F3 clouds on the planet effects panel are independent. F7 on the material panel adds a procedural amber glow to some dark basins. Disable it for a cooler surface.
+
+### Fleet profiles
+
+Select a ship with **Tab** and the arrow keys. Use **T** to toggle the current page, **K** for 4K or **U** for 1080p on the material page and **G** to save each page individually. **I** opens lighting and **J** opens hull geometry. **V** frames the bow. Each ship uses separate `material-<model>.conf`, `lighting-<model>.conf` and `hull-<model>.conf` files. Use **D** to reset the current page.
+
+| Ship | Model key | Additional material directory |
+| --- | --- | --- |
+| Sabre | `sabre` | — |
+| Defiant | `defiant` | `defiant-a` |
+| Akira | `akira` | `akira-a` |
+| Hideki | `hideki` | `hideki-panels` |
+| Federation freighter | `freighter` | — |
+
+The same profile controls both sheets where present. UV masks select the luminous regions of each model. The Hideki has warm engine lighting. The Sabre examples below also describe how to adjust the other ships. Direct texture replacements take precedence.
 
 ### Sabre lighting
 
@@ -199,6 +254,8 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 
 ### Graphics
 
+Enable **Nebulosa volumétrica** in the **F1** menu to enhance the Badlands. The shader follows the cloud, core and wisp UVs from archive group 141. It filters magnified gas textures and adds moving filaments with depth-dependent absorption. The original mission controls the parallax and opacity. The general sky effect remains available for scenes without these gas layers.
+
 Both OpenGL 3.3 and 4.6 support all 16 modules. The first launch starts with all modules off. Enter and T immediately save your selection for this game, including modules waiting for an event. Both renderers and the Sabre texture test share the same settings. The menu shows **Guardado** after a successful write or **Sin guardar** if the changes only apply to this session.
 
 The profile stores one switch per line in `$XDG_CONFIG_HOME/retroprism/dominion-wars/modules.conf`, falling back to `~/.config/retroprism/dominion-wars/modules.conf`. To reset all modules, close the game and remove that file. The impact preview and telemetry modes remain temporary. `DW_DETAIL=1` enables texture detail on top of the saved selection. It only becomes part of the file if you change a module.
@@ -209,7 +266,7 @@ The menu distinguishes a disabled module, a module waiting for compatible geomet
 
 **Page 2** offers contrast-adaptive sharpening (CAS), selective bloom, HDR tone mapping, dynamic lighting, screen-space ambient occlusion (SSAO), volumetric nebulae, shields and GPU particles. The renderer processes an RGBA16F scene and produces SDR output. Bloom and dynamic lighting use additive draws. The nebula shader integrates procedural gas density in the distance.
 
-The adapter estimates impacts when additive flashes overlap solid triangles at similar depths. It can miss hits or trigger false positives. Shield waves and sparks last one second in screen space. The P preview simulates impacts at the center of the screen without changing the game state.
+For transient shield waves and sparks the adapter estimates impacts when additive flashes overlap solid triangles at similar depths. It can miss hits or trigger false positives. Shield waves and sparks last one second in screen space. The P preview simulates impacts at the center of the screen without changing the game state.
 
 ### Telemetry and launch options
 

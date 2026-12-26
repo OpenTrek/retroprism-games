@@ -24,7 +24,8 @@ struct Settings {
 };
 struct Profile {
     Settings saved{},preview{};
-    Profile();
+    std::string path;
+    Profile(std::string name="sabre");
     bool apply(bool reset);
 };
 std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level);
@@ -37,7 +38,7 @@ class Alignment {
     std::map<Key,std::vector<Triangle>> lookup;
     size_t count=0;
   public:
-    explicit Alignment(const catalog::Model &model);
+    explicit Alignment(const catalog::Model &model,int image=-1);
     bool fit(const retro::gl::Point *points,size_t size,float cx,float cy,bool viewer,
              retro::gl::HullPose &pose)const;
 };
@@ -46,7 +47,19 @@ struct Model {
     Alignment alignment;
     retro::gl::HullMesh mesh;
     int level=-1;
-    explicit Model(catalog::Archive &archive):source(archive.load(catalog::ships[0])),alignment(source){}
+    std::vector<Alignment> sheets;
+    explicit Model(catalog::Archive &archive,catalog::Item item=catalog::ships[0]):
+        source(archive.load(item)),alignment(source){
+        for(unsigned i=0;i<source.images.size();++i)sheets.emplace_back(source,i);
+    }
+    template<class Draw> void ranges(Draw draw)const{
+        unsigned offset=0;
+        for(const auto &part:source.parts){
+            unsigned count=part.triangles.size()<<(2*level);
+            if(count)draw(part.image,offset,count);
+            offset+=count;
+        }
+    }
     void prepare(int detail){
         if(level!=detail){
             mesh.upload(build(source,detail));

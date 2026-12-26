@@ -1,10 +1,11 @@
 #include "sabre-hull.hpp"
+#include "emitters.hpp"
 #include <cstdio>
 #include <unistd.h>
 
 namespace hull {
-Profile::Profile(){
-    std::ifstream in(file);
+Profile::Profile(std::string name):path("hull-"+name+".conf"){
+    std::ifstream in(path);
     std::string key;
     int on,value;
     while(in>>key>>on>>value){
@@ -21,11 +22,11 @@ bool Profile::apply(bool reset){
     std::string data;
     for(int i=0;i<4;i++)
         data+=std::string(keys[i])+((next.mask&(1u<<i))?" 1 ":" 0 ")+std::to_string(next.amount[i])+"\n";
-    char temp[]="hull-sabre.XXXXXX";
+    char temp[]="hull.XXXXXX";
     int fd=mkstemp(temp);
     if(fd<0)return false;
     bool wrote=write(fd,data.data(),data.size())==ssize_t(data.size());
-    if(close(fd)||!wrote||std::rename(temp,file)){unlink(temp);return false;}
+    if(close(fd)||!wrote||std::rename(temp,path.c_str())){unlink(temp);return false;}
     preview=saved=next;
     return true;
 }
@@ -43,6 +44,7 @@ struct Vec {
     void store(float *p)const{p[0]=x;p[1]=y;p[2]=z;}
 };
 struct Face {
+    unsigned image;
     int id[3];
     Vec p[3],n[3],original[3],bend[3],normal,center;
     float u[3],v[3],area;
@@ -54,7 +56,7 @@ EdgeKey edge(int a,int b){return {std::min(a,b),std::max(a,b)};}
 
 // Gather light sources from the actual hull atlas, in object space. Combine
 // nearby samples so texture seams and mirrored islands do not duplicate lamps.
-std::vector<Lamp> emitters(const std::vector<Face> &faces,const catalog::Image &img){
+std::vector<Lamp> emitters(const std::vector<Face> &faces,const catalog::Model &model){
     std::map<std::array<int,4>,Lamp> groups;
     for(auto &f:faces){
         int n=std::clamp(int(std::sqrt(f.area)*.7f),4,48);
@@ -65,10 +67,14 @@ std::vector<Lamp> emitters(const std::vector<Face> &faces,const catalog::Image &
                 return int((x-std::floor(x))*256)&255;
             };
             int u=texel(f.u),v=texel(f.v);
-            auto rgb=img.pixels[v*256+u];
+            auto rgb=model.images[f.image].pixels[v*256+u];
             int r=rgb&255,g=(rgb>>8)&255,blue=(rgb>>16)&255;
             int type=-1;
-            if(u<30&&v>224&&r-std::max(g,blue)>65)type=0;
+            if(model.group&&model.group!=55){
+                auto mask=hd::emitters(model.group,f.image,u,v,model.images[f.image].pixels.data());
+                auto strongest=std::max_element(mask.begin(),mask.end());
+                if(*strongest>85)type=strongest-mask.begin();
+            }else if(u<30&&v>224&&r-std::max(g,blue)>65)type=0;
             else if(u>51&&u<172&&v>213&&v<227&&blue-r>50)type=1;
             else if(v<204&&r-blue>17&&g>133&&r>155)type=2;
             if(type<0)continue;
@@ -125,9 +131,9 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
     std::map<EdgeKey,Edge> edges;
     std::vector<std::vector<int>> adjacent;
     for(auto &part:model.parts){
-        if(part.image!=0||part.triangles.size()%3)return {};
+        if(part.image>=model.images.size()||part.triangles.size()%3)return {};
         for(size_t i=0;i<part.triangles.size();i+=3){
-            Face f{};
+            Face f{};f.image=part.image;
             for(int k=0;k<3;k++){
                 auto v=part.triangles[i+k];
                 f.original[k]={v.nx,v.ny,v.nz};f.p[k]={v.x,v.y,v.z};f.u[k]=v.u;f.v[k]=v.v;
@@ -150,8 +156,8 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
             faces.push_back(f);
         }
     }
-    if(model.images.empty()||model.images[0].w!=256||model.images[0].h!=256)return {};
-    auto lights=emitters(faces,model.images[0]);
+    for(auto &image:model.images)if(image.w!=256||image.h!=256)return {};
+    auto lights=emitters(faces,model);
     // Use one shared bend per welded edge, independent of UV and draw order.
     // Open, non-manifold and hard edges stay straight.
     for(auto &f:faces)for(int k=0;k<3;k++){
@@ -207,9 +213,10 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
 template<class T> static std::array<float,6> uvKey(const T *t){
     return {t[0].u,t[0].v,t[1].u,t[1].v,t[2].u,t[2].v};
 }
-Alignment::Alignment(const catalog::Model &model){
+Alignment::Alignment(const catalog::Model &model,int image){
     for(auto &part:model.parts){
-        if(part.image||part.triangles.size()%3){count=0;return;}
+        if(image>=0&&part.image!=unsigned(image))continue;
+        if(part.triangles.size()%3){count=0;return;}
         for(size_t i=0;i<part.triangles.size();i+=3){
             auto t=part.triangles.data()+i;
             lookup[uvKey(t)].push_back({t[0],t[1],t[2]});

@@ -24,7 +24,7 @@ static void submit(TL *points,U n){
         (state[27]&&state[20]==2?(state[19]==5?16:8):0)|
         (state[22]==2?32:state[22]==3?64:0)|
         (stageState[13]==3?128:0)|(stageState[14]==3?256:0);
-    Packet cmd={DRAW,id,flags,0,view.x,view.y,view.w,view.h,0};
+    Packet cmd={DRAW,id,flags,0,view.x,view.y,view.w,view.h,(float)taggedShip};
     if(pending.count){
         cmd.count=pending.count;
         if(cmd.count+n>8192||memcmp(&pending,&cmd,sizeof(cmd)))flushBatch();

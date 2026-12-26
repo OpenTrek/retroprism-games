@@ -41,9 +41,10 @@ static void ddcaps(U *o){
     o[15]=o[16]=128<<20;
 }
 static void flushBatch(void);
+static void observeBattle(void);
 static void present(Surf *s){
     if(!s)return;
-    if(s->w==800&&s->h==600){if(gpu){flushBatch();swapGPU(s->pixels);}else display(s->pixels);}
+    if(s->w==800&&s->h==600){if(gpu){observeBattle();flushBatch();swapGPU(s->pixels);}else display(s->pixels);}
     if(trace && frames%60==0)LOG("Cuadro %u %p estado %u\n",frames,s,V(0x4c99f8));
     frames++;
     // Limit the frame rate to 60 Hz while accounting for rendering time.
@@ -55,6 +56,7 @@ static void present(Surf *s){
 static U state[256];
 extern U table7[],table8[];
 #include "geometry.h"
+#include "combat.h"
 #include "raster.h"
 
 U graphics(U method,U *r){

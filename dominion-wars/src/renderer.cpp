@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "combat.hpp"
 #include "hud.hpp"
 #include "artwork.hpp"
 #include "planet-mesh.hpp"
@@ -42,6 +43,18 @@ static int keyCode(int key){
     case SDLK_DELETE:return 46;
     default:return key<128?key:0;
     }
+}
+// Local BOLT group 141. Keep the storm anchored to the original
+// parallax layers, including rotations and the game's additive blend.
+static int badlandsLayer(std::string_view key){
+    constexpr std::string_view layers[]={
+        "256x256-7c0fd981fe14e06d0bf674325960a7cc8e28446911373345247bdae96269c03d",
+        "256x256-2bc05fcc22028554361455f36ecf39e8fd234de5a406f9288d07d577e78863f5",
+        "256x256-307749793a12309e3c45cbb04aa6e632d896f23afcf4efa96de55ebd7de62b19",
+        "256x256-7eaf38d6daed8479aeb70a2200702f12d95b836f0249b3a1fc17f874ab328065"
+    };
+    for(unsigned i=0;i<std::size(layers);++i)if(layers[i]==key)return i+1;
+    return 0;
 }
 struct Draw {Packet cmd;unsigned offset,texture;retro::gl::Planet globe{};};
 
@@ -139,14 +152,27 @@ static void run(SDL_Window *win){
     std::unique_ptr<retro::gl::PostProcess> post;
     retro::Mods mods;
     orbit::Profiles profiles;
-    hd::Library library;
-    const auto body=hull::Profile{}.saved;
+    hd::Library library(w,h);
+    struct Style {
+        hull::Settings body;
+        sabre::Settings lights;
+        std::unique_ptr<hull::Model> ship;
+    };
+    Style fleet[hd::Count];
+    bool geometryEnabled=false;
+    for(int i=0;i<hd::Count;++i)if(hd::ship(i)&&hd::primary(i)==i){
+        fleet[i].body=hull::Profile(hd::names[i]).saved;
+        fleet[i].lights=sabre::Profile(hd::names[i]).saved;
+        geometryEnabled|=fleet[i].body.mask!=0;
+    }
+    combat::Battle battle;
+    bool combatEnabled=!getenv("DW_COMBAT_DAMAGE")||std::string_view(getenv("DW_COMBAT_DAMAGE"))!="0";
     const auto mode=getenv("DW_HUD_HD");
     const bool hdUI=!mode||std::string_view(mode)!="0";
     hud::Fonts fonts;
     hud::Artwork art;
     std::unique_ptr<catalog::Archive> archive;
-    if(hdUI||body.mask){
+    if(hdUI||geometryEnabled){
         try{archive=std::make_unique<catalog::Archive>("rs/bolts/ds9blt.blt");}
         catch(const std::exception &e){fprintf(stderr,"Archive unavailable: %s\n",e.what());}
     }
@@ -156,27 +182,25 @@ static void run(SDL_Window *win){
         try{fonts.prepare(*archive);}
         catch(const std::exception &e){fprintf(stderr,"Original bitmap text: %s\n",e.what());}
     }
-    std::unique_ptr<hull::Model> ship;
-    if(body.mask&&archive){
+    if(archive)for(auto entry:catalog::ships){
+        int i=hd::slotForGroup(entry.group);
+        if(i<0||!fleet[i].body.mask)continue;
         try{
-            ship=std::make_unique<hull::Model>(*archive);
-            ship->prepare(body.level());
+            fleet[i].ship=std::make_unique<hull::Model>(*archive,entry);
+            fleet[i].ship->prepare(fleet[i].body.level());
         }catch(const std::exception &e){
-            fprintf(stderr,"Sabre hull unavailable: %s\n",e.what());
-            ship.reset();
+            fprintf(stderr,"%s hull unavailable: %s\n",hd::names[i],e.what());
+            fleet[i].ship.reset();
         }
     }
     archive.reset();
-    const auto lights=sabre::Profile{}.saved;
-    const auto levels=lights.levels();
-    std::unordered_set<GLuint> sabres;
+    std::unordered_map<GLuint,int> shipTextures,storm;
     std::unordered_map<GLuint,int> materials;
     // Decode enabled packs before the simulation starts. A 4K PNG upload
     // during the first battle draw would block the frame and input stream.
-    bool usingHD=false;
     for(int i=0;i<hd::Count;++i)
         if(!(i==hd::Moon&&profiles.moon.original)&&!(i==hd::Earth&&profiles.earth.original)&&
-           library.pack[i].mask&&library.pack[i].load(i))usingHD=true;
+           library.pack[i].mask)library.pack[i].load(i);
     bool orbital=profiles.active(ctx.version);
     const auto settings=planet::load();
     const int planetMode=settings.mode;
@@ -199,7 +223,18 @@ static void run(SDL_Window *win){
     static const Point quad[]={{0,0,0,1,~0u,0,0,0},{800,0,0,1,~0u,0,1,0},{800,600,0,1,~0u,0,1,1},
                                 {0,0,0,1,~0u,0,0,0},{800,600,0,1,~0u,0,1,1},{0,600,0,1,~0u,0,0,1}};
     while(fread(&p,sizeof(p),1,stdin)==1){
-        if(p.op==MENU||p.op==UPLOAD){
+        if(p.op==SHIP_POSE){
+            ShipPose pose;
+            readData(&pose,sizeof pose);
+            if(combatEnabled)battle.get(p.id,p.flags).pose(pose);
+        }else if(p.op==IMPACT){
+            ImpactEvent hit;
+            readData(&hit,sizeof hit);
+            if(combatEnabled){
+                auto &pending=battle.get(p.id,p.flags).pending;
+                if(pending.size()<damage::Impacts::limit)pending.push_back(hit);
+            }
+        }else if(p.op==MENU||p.op==UPLOAD){
             if(p.w<=0||p.h<=0||p.w>4096||p.h>4096)throw std::runtime_error("textura");
             raw.resize(p.w*p.h);
             readData(raw.data(),raw.size()*2);
@@ -210,7 +245,8 @@ static void run(SDL_Window *win){
             glBindTexture(GL_TEXTURE_2D,tex);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
-            sabres.erase(tex);
+            shipTextures.erase(tex);
+            storm.erase(tex);
             originals.erase(tex);
             materials.erase(tex);
             highClouds.erase(tex);
@@ -235,11 +271,16 @@ static void run(SDL_Window *win){
                 }
             }
             std::string key;
-            bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,(hdUI||planetMode>=0||orbital||ship||lights.mask||usingHD||!settings.cloudLayer)?&key:nullptr);
+            bool identify=hdUI||(p.w==256&&p.h==256)||planetMode>=0||orbital||!settings.cloudLayer;
+            bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,identify?&key:nullptr);
             if(hdUI&&!overridePNG&&!key.empty()&&!hud::button(key,pixels,p.w,p.h))
                 art.upgrade(key,pixels,p.w,p.h);
+            if(!overridePNG)if(int layer=badlandsLayer(key))storm[tex]=layer;
             int slot=hd::match(key);
-            if(slot==hd::Sabre&&(lights.mask||ship))sabres.insert(tex);
+            if(hd::ship(slot)&&!overridePNG){
+                shipTextures[tex]=slot;
+                if(fleet[hd::primary(slot)].lights.mask)library.pack[slot].prepareLamps(slot,pixels.data());
+            }
             if(!overridePNG&&slot>=0&&library.pack[slot].size&&library.pack[slot].mask)
                 materials[tex]=slot;
             glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,p.w,p.h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
@@ -276,6 +317,7 @@ static void run(SDL_Window *win){
                     canvas.draw(0,6,layer,retro::gl::Premultiplied|retro::gl::ClampU|retro::gl::ClampV);
                     ++calls;triangles+=2;
                 }
+                battle.ships.clear();
                 frame=0;
             }else{
                 if(!frame)start=SDL_GetPerformanceCounter();
@@ -293,18 +335,24 @@ static void run(SDL_Window *win){
                                 it->second,cmd.count/3,draw.globe.triangles(),draw.globe.radiusY,draw.globe.orbit);
                 }
                 canvas.begin(vertices.data(),vertices.size(),800,600);
+                battle.resolve(draws,vertices,seconds);
                 auto litShip=[&](const Draw &draw){
                     const auto &c=draw.cmd;
                     return c.op==DRAW&&c.w==800&&c.h==446&&(c.flags&retro::gl::Depth)&&
-                        !(c.flags&(retro::gl::Add|retro::gl::AlphaAdd|retro::gl::Lines))&&sabres.count(draw.texture);
+                        !(c.flags&(retro::gl::Add|retro::gl::AlphaAdd|retro::gl::Lines))&&shipTextures.count(draw.texture);
                 };
-                bool shipBloom=(lights.mask&8)&&std::any_of(draws.begin(),draws.end(),litShip);
-                bool processing=false,geometry=false,emitted=false,finished=false;
+                bool shipBloom=std::any_of(draws.begin(),draws.end(),[&](const Draw &d){
+                    auto owner=battle.owner(d.cmd);
+                    if(owner&&!owner->hits.scars.empty())return true;
+                    return litShip(d)&&(fleet[hd::primary(shipTextures.at(d.texture))].lights.mask&8);
+                });
+                bool processing=false,geometry=false,emitted=false,finished=false,stormDrawn=false;
                 auto composite=[&]{
                     if(!processing)return;
                     if(overlay.post()&(retro::gl::Shield|retro::gl::Sparks|retro::gl::Light))
                         findFlash(*post,draws,vertices);
-                    auto mask=post->finish(overlay.post(),overlay.previewHit(),emitted);
+                    auto mask=post->finish(overlay.post()&~(stormDrawn?retro::gl::Nebula:0u),overlay.previewHit(),emitted);
+                    if(stormDrawn)mask|=retro::gl::Nebula;
                     overlay.appliedPost(mask);
                     calls+=2+bool(mask&retro::gl::Sparks);
                     triangles+=2;
@@ -335,21 +383,28 @@ static void run(SDL_Window *win){
                         glClear((c.flags&1?GL_COLOR_BUFFER_BIT:0)|(c.flags&2?GL_DEPTH_BUFFER_BIT:0));
                         if(processing&&(c.flags&1))post->clearSelection();
                     }else{
+                        int layer=world&&(overlay.post()&retro::gl::Nebula)&&storm.count(d.texture)?storm.at(d.texture):0;
+                        if(layer){
+                            stormDrawn=true;
+                            canvas.gasLayer(layer,seconds);
+                            if(capture&&frame==100)fprintf(stderr,"Badlands layer %d triangles %u\n",layer,c.count/3);
+                        }
                         auto match=world?planets.find(d.texture):planets.end();
                         if(match!=planets.end()&&match->second==126&&!settings.cloudLayer)continue;
                         unsigned effects=world&&!originals.count(d.texture)?overlay.modules(c.flags,d.texture):0u;
-                        if(hdUI&&d.texture&&!depth&&!(c.flags&retro::gl::Lines)&&
+                        if(layer)effects|=retro::gl::Linear;
+                        if(hdUI&&d.texture&&!depth&&!layer&&!(c.flags&retro::gl::Lines)&&
                            (!world||geometry))effects|=layerFlags;
                         if(match!=planets.end()&&planetMode>=0)
                             effects=(effects&~retro::gl::Linear)|planet::modes[planetMode];
                         auto material=materials.find(d.texture);
                         bool hdDraw=world&&depth&&material!=materials.end()&&
                             !(c.flags&(retro::gl::Lines|retro::gl::Add|retro::gl::AlphaAdd))&&
-                            (material->second==hd::Sabre||d.globe.count);
+                            (hd::ship(material->second)||d.globe.count);
                         bool highCloud=world&&moon.useClouds4K()&&highClouds.count(d.texture);
                         if(highCloud){
                             moon.bindClouds(canvas);
-                            if(capture&&frame==100)fprintf(stderr,"HD draw badland-moon clouds 4K\n");
+                            if(capture&&frame==100)fprintf(stderr,"HD draw badland-moon clouds %d\n",moon.colorSize());
                         }
                         if(hdDraw){
                             int slot=material->second;
@@ -358,24 +413,28 @@ static void run(SDL_Window *win){
                                 fprintf(stderr,"HD draw %s mask %u triangles %u\n",
                                         hd::names[slot],library.pack[slot].mask,c.count/3);
                         }
-                        bool sabreDraw=(lights.mask||ship)&&litShip(d);
-                        bool lit=lights.mask&&sabreDraw;
+                        int sheet=litShip(d)?shipTextures.at(d.texture):-1;
+                        int slot=sheet<0?-1:hd::primary(sheet);
+                        static const Style inactive{};
+                        const auto &style=slot<0?inactive:fleet[slot];
+                        auto &ship=style.ship;
+                        auto &lights=style.lights;
+                        auto owner=battle.owner(c);
+                        bool damaged=owner&&!owner->hits.scars.empty();
+                        if(damaged)owner->bind(canvas,seconds);
+                        if(lights.mask)canvas.shipLights(lights.levels(),seconds,hd::groups[slot],library.pack[sheet].lamps);
                         retro::gl::HullPose pose;
-                        bool refined=sabreDraw&&ship&&ship->mesh.triangles()&&
-                            ship->alignment.fit(vertices.data()+d.offset,c.count,400,223,false,pose);
-                        if(capture&&sabreDraw&&ship&&frame==100)
-                            fprintf(stderr,"Sabre hull %u: %u to %u triangles, aligned %d\n",
-                                    body.mask,c.count/3,refined?ship->mesh.triangles():c.count/3,refined);
-                        if(lit){
-                            canvas.shipLights(levels,seconds);
-                            if(capture&&frame==100)
-                                fprintf(stderr,"Sabre lights %u, selective bloom %d, %u triangles\n",
-                                        lights.mask,processing&&shipBloom,c.count/3);
-                        }
+                        bool refined=ship&&ship->mesh.triangles()&&
+                            ship->sheets.at(sheet-slot).fit(vertices.data()+d.offset,c.count,400,223,false,pose);
+                        if(capture&&sheet>=0&&frame==100)
+                            fprintf(stderr,"Fleet %s slot %.0f lights %u hull %u aligned %d\n",
+                                    hd::names[sheet],c.depth,lights.mask,style.body.mask,refined);
                         if(refined){
-                            canvas.hull(ship->mesh,pose,body.factors(),d.texture,c.flags|effects);
-                            ++calls;
-                            triangles+=ship->mesh.triangles();
+                            ship->ranges([&](unsigned image,unsigned first,unsigned count){
+                                if(image!=unsigned(sheet-slot))return;
+                                canvas.hull(ship->mesh,pose,style.body.factors(),d.texture,c.flags|effects,first,count);
+                                ++calls;triangles+=count/3;
+                            });
                         }else if(d.globe.count){
                             canvas.globe(d.globe,d.texture,c.flags|effects,seconds);
                             unsigned passes=1+bool((d.globe.mask|d.globe.orbit)&planet::Air);
@@ -386,11 +445,14 @@ static void run(SDL_Window *win){
                             if(!(c.flags&retro::gl::Lines))triangles+=c.count/3;
                             canvas.draw(d.offset,c.count,d.texture,c.flags|effects);
                         }
-                        if(lit)canvas.shipLights({},0);
+                        if(lights.mask)canvas.shipLights({},0);
+                        if(damaged)canvas.clearImpacts();
+                        if(layer)canvas.gasLayer(0,0);
                         if(hdDraw||highCloud)canvas.endMaterial();
                     }
                 }
                 composite();
+                for(auto &pair:battle.ships)pair.second.visible=false;
                 canvas.begin(quad,6,800,600);
                 region(0,0,800,414,true);
                 canvas.draw(0,6,textures.at(1),layerFlags);
