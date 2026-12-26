@@ -10,7 +10,7 @@ This profile supports **Star Trek: Deep Space Nine – Dominion Wars, USA 1.01**
 - pkg-config and 64-bit development packages for SDL2, OpenGL, Cairo, libpng and OpenSSL.
 - FFmpeg for Bink audio.
 
-The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. External models, video playback, saving and networking are still pending. The full campaign has yet to be verified.
+The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. External models, video playback, game saves and networking are still pending. The full campaign has yet to be verified.
 
 ## Launch
 
@@ -50,7 +50,11 @@ The Sabre test applies a yellow 1024 × 1024 grid to the hull and its thumbnail.
 
 ### Graphics
 
-Both OpenGL 3.3 and 4.6 support all 16 modules. Settings last for the current session. Modules start disabled unless you enable texture detail at launch. The menu distinguishes a disabled module, a module waiting for compatible geometry or an event, and a module applied to the current frame.
+Both OpenGL 3.3 and 4.6 support all 16 modules. The first launch starts with all modules off. Enter and T immediately save your selection for this game, including modules waiting for an event. Both renderers and the Sabre texture test share the same settings. The menu shows **Guardado** after a successful write or **Sin guardar** if the changes only apply to this session.
+
+The profile stores one switch per line in `$XDG_CONFIG_HOME/retroprism/dominion-wars/modules.conf`, falling back to `~/.config/retroprism/dominion-wars/modules.conf`. To reset all modules, close the game and remove that file. The impact preview and telemetry modes remain temporary. `DW_DETAIL=1` enables texture detail on top of the saved selection. It only becomes part of the file if you change a module.
+
+The menu distinguishes a disabled module, a module waiting for compatible geometry or an event, and a module applied to the current frame.
 
 **Page 1** offers texture detail, bilinear filtering, fill light, contrast, saturation, GGX metal, normal mapping and FXAA. The first seven affect depth-tested triangles in the main view, excluding additive passes. The shader reconstructs face normals in screen space and derives surface relief from texture brightness. FXAA smooths edges before HUD composition.
 

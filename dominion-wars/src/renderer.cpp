@@ -128,7 +128,7 @@ static void run(SDL_Window *win){
     if(w!=W||h!=H)throw std::runtime_error("El framebuffer debe medir 1920x1080");
     SDL_GL_SetSwapInterval(0);
     fprintf(stderr,"RetroPrism GL %s (%d) %s %dx%d\n",glGetString(GL_VERSION),ctx.version,ctx.device.c_str(),w,h);
-    retro::Overlay overlay(ctx,getenv("DW_DETAIL")?retro::gl::Detail:0u,getenv("DW_STATS"));
+    retro::Overlay overlay(ctx,getenv("DW_DETAIL")?retro::gl::Detail:0u,getenv("DW_STATS"),"dominion-wars");
     std::unique_ptr<retro::gl::PostProcess> post;
     retro::Mods mods;
     int ready=1;
