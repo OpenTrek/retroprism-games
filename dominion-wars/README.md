@@ -113,7 +113,7 @@ To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display 
 
 Use the **FX** tab or **B**. To start on a particular scene, run `./viewer.sh --badlands` or `./viewer.sh --shields` from the repository root. Both comparisons work with `DW_GL33=1` and leave gameplay and saved settings unchanged.
 
-- **1 · Badlands** compares a preview composed from the four local BOLT group 141 textures with animated plasma columns, turbulent cloud layers and horizon light. Both sides use the same preview camera. The base scene illustrates the original layers without replaying the mission camera.
+- **1 · Badlands** compares a preview composed from the four local BOLT group 141 textures with animated plasma columns, turbulent cloud layers and horizon light. Both sides use the same preview camera. Use **← / →** to turn and **W / S** to fly forward or backward. **Space** freezes the plasma while the camera remains movable. **R** restores the starting view. The base scene illustrates the original layers without replaying the mission camera.
 - **2 · Shield impact** plays the 11 local group 145 frames over the Sabre. The enhanced side adds a curved energy wave, a flash and a fading rim. Click inside the projected shield to move the strike. **F** switches between Federation and Dominion effects.
 
 Drag the divider to compare both sides at the same instant. **A** toggles the full enhancement, **O** shows the base effect, **Space** pauses, **Enter** repeats the animation and **R** resets the split and strike location. **B** or **Esc** returns to the current model. The mission uses the same shader code. Use **F1 → page 2** in the game to enable each effect independently.
@@ -126,7 +126,7 @@ The adapter transforms the contact into ship coordinates. The renderer snaps it 
 
 This is a sampled event stream. Beam-only attacks, projectiles born and retired between observations and effects without a confirmed target can be missed. Concurrent hits share the observed damage amount. The hole is a shader cutout without modeled interiors. Use `DW_COMBAT_DAMAGE=0 ./launch.sh` to disable the marks or `DW_TRACE=1 ./launch.sh 2>battle.log` to inspect **Impact** and **Combat** lines. The CPU fallback uses the original damage graphics.
 
-For installations from before combat tracking, rebuild both the i386 adapter and the renderer. From the repository root, replace the image path below with the path to your verified disc. This temporary build preserves existing settings and materials.
+For installations predating combat tracking or the world-space Badlands camera, rebuild both the i386 adapter and the renderer. An older adapter cannot send the camera matrices, so the renderer falls back to the original gas geometry. From the repository root, replace the image path below with the path to your verified disc. This temporary build preserves existing settings and materials.
 
 ```bash
 set -e
@@ -269,7 +269,7 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 | Enter | Toggle the selected module. |
 | T | Enable all 17 modules. If all are enabled, turn them off. |
 | P | Preview an impact when dynamic lighting, shields or particles are enabled. Press P again or close the menu to stop. |
-| Esc | Close the graphics menu. |
+| Esc | Open the original mission pause menu or resume play. When the F1 graphics menu is open, Esc closes it first. |
 | F2 | Toggle the full telemetry panel. |
 | F3 | Toggle the FPS counter. |
 | F12 | Quit the game. |
@@ -278,7 +278,7 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 
 Open **F1**, press **→** for page 2 and use **↑ / ↓** and **Enter** to toggle each module. The existing `nebula` and `shields` keys keep their saved values. Both effects work with `DW_GL33=1` and are included in `--hd-all`.
 
-- **Badlands HD** draws a turbulent horizon and animated plasma columns when the renderer recognizes the original group 141 core. The projected core drives the background offset. The game still draws the foreground clouds and wisps. Other skies retain the general nebula effect.
+- **Badlands HD** identifies the storm from group 141 draws. The main camera's view and projection matrices place the cloud decks and plasma columns in world space. Each column has a fixed position and a swirling interior. Moving past one changes its apparent size and direction. The renderer clips the volume against opaque scene depth and leaves the HUD portrait alone. These columns are visual effects and do not change collision or damage rules.
 - **Impactos de escudo HD** uses the game's group 145 shield frames to select the faction color and time the wave. The renderer reconstructs the projected shield from its UV axes and subdivides the original 256 triangles into 4,096. The wave starts in the upper forward part of the shield because the draw command supplies no exact contact point. Unrecognized meshes, replacement textures and HUD portraits keep their normal rendering.
 - Press **P** with shields enabled to preview a repeating impact on the largest visible tagged ship. With no ship in view, the preview uses the center of the world view. Press **P** again or close F1 to stop. This preview leaves the simulation and hull damage unchanged.
 

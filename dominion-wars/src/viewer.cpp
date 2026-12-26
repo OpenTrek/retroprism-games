@@ -646,6 +646,7 @@ struct Viewer {
         t.box(x+8,y+54,228,40,0x183752);
         t.text(x+21,y+80,all?"T    Apagar todos":"T    Activar todos",15,white,true);
     }
+    badlands::Flight flight;
     std::unique_ptr<preview::Effects> effects;
     bool fxPage=false,shield=false,dominion=false,paused=false,dragFX=false;
     enum Comparison {Both,Enhanced,Original} comparison=Both;
@@ -669,7 +670,11 @@ struct Viewer {
         if(k==SDLK_SPACE){paused=!paused;lastTime=seconds;}
         if(k==SDLK_RETURN||k==SDLK_KP_ENTER){elapsed=0;paused=false;lastTime=seconds;}
         if(k==SDLK_f&&shield){dominion=!dominion;elapsed=.25f;}
-        if(k==SDLK_r){seam=cx;comparison=Both;hitX=.14f;hitY=.35f;elapsed=0;}
+        if(!shield){
+            if(k==SDLK_LEFT||k==SDLK_RIGHT)flight.yaw+=k==SDLK_LEFT?-.045f:.045f;
+            if(k==SDLK_w||k==SDLK_s)flight.advance(k==SDLK_w?1200.f:-1200.f);
+        }
+        if(k==SDLK_r){flight={};seam=cx;comparison=Both;hitX=.14f;hitY=.35f;elapsed=0;}
         dragFX=false;
         dirty=true;
     }
@@ -718,6 +723,8 @@ struct Viewer {
             t.text(24,353,"B    Tormenta de plasma",15,cyan,true);
             t.text(24,395,"Vórtices, filamentos y luz",15,white);
             t.text(24,420,"entre dos capas de nubes.",15,white);
+            t.text(24,470,"← →    Girar la cámara",15,cyan,true);
+            t.text(24,498,"W / S    Avanzar o retroceder",15,white);
         }
         t.text(24,695,"Arrastrá el separador",15,white);
         t.text(24,720,"para comparar la escena.",15,white);
@@ -1015,7 +1022,7 @@ struct Viewer {
             lastTime=seconds;
             glViewport(sx(left),height-sy(bottom),width-sx(left),sy(bottom)-sy(top));
             float dividerFX=comparison==Original?1.f:comparison==Enhanced?0.f:float(seam-left)/(W-left);
-            effects->draw(canvas,shield,dominion,elapsed,dividerFX,hitX,hitY);
+            effects->draw(canvas,shield,dominion,elapsed,dividerFX,hitX,hitY,flight);
             glViewport(0,0,width,height);
         }else{
             drawModel(canvas);
@@ -1103,9 +1110,11 @@ struct Viewer {
     bool handle(SDL_Event e){
         if(e.type==SDL_QUIT)return false;
         if(fxPage){
-            if(e.type==SDL_KEYDOWN&&!e.key.repeat){
-                if(e.key.keysym.sym==SDLK_F12)return false;
-                fxKey(e.key.keysym.sym);
+            if(e.type==SDL_KEYDOWN){
+                int key=e.key.keysym.sym;
+                if(key==SDLK_F12)return false;
+                if(!e.key.repeat||key==SDLK_LEFT||key==SDLK_RIGHT||key==SDLK_w||key==SDLK_s)
+                    fxKey(key);
             }
             if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT)
                 effectsClick(e.button.x*W/width,e.button.y*H/height);
@@ -1230,6 +1239,11 @@ void run(SDL_Window *win,const char *test,const char *scene){
             auto still=readStage();
             require(view.elapsed==.65f&&still[(H-cy)*W+1050]==storm[(H-cy)*W+1050]);
             view.fxKey(SDLK_a);auto plasma=frame("-plasma");
+            // Pause the flow to test camera motion in isolation.
+            view.fxKey(SDLK_RIGHT);require(readStage()!=plasma);
+            view.fxKey(SDLK_LEFT);require(readStage()==plasma);
+            view.fxKey(SDLK_w);require(readStage()!=plasma);
+            view.fxKey(SDLK_s);require(readStage()==plasma);
             view.fxKey(SDLK_o);compare(storm,frame("-clouds"),plasma);
             view.fxKey(SDLK_r);
             view.fxKey(SDLK_SPACE);view.seconds+=.5f;

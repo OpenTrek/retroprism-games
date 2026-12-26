@@ -92,8 +92,24 @@ static TL vertex(const void *data,U fmt){
     else if(fmt&64)o.color=A(data)[4];
     o.u=v[6];o.v=v[7];return o;
 }
+// Snapshot the main view before the simulation changes cameras for the HUD
+// portrait. Keep the unmodified projection so the renderer can reconstruct
+// the world ray and apply the same widescreen correction as project().
+static void sendWorldCamera(void){
+    static U sent;
+    if(!gpuScene()||view.w!=800||view.h!=446||sent==frames+1)return;
+    if(!(transform[3].m[0][0]>0&&transform[3].m[1][1]>0&&transform[3].m[2][3]==1))return;
+    WorldCamera camera;
+    memcpy(camera.view,transform[2].m,sizeof camera.view);
+    memcpy(camera.projection,transform[3].m,sizeof camera.projection);
+    flushBatch();
+    sendPacket((Packet){.op=WORLD_CAMERA});
+    fwrite(&camera,sizeof camera,1,gpu);
+    sent=frames+1;
+}
 static void processVB(VB *dst,U first,U n,VB *src,U start){
     if(first>dst->desc[3]||start>src->desc[3]||n>dst->desc[3]-first||n>src->desc[3]-start)return;
+    sendWorldCamera();
     for(U i=0;i<n;i++)
         ((TL*)dst->data)[first+i]=vertex(src->data+32*(start+i),src->desc[2]);
 }

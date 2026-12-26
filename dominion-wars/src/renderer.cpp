@@ -246,6 +246,8 @@ static void run(SDL_Window *win){
     std::unordered_map<unsigned,GLuint> textures;
     std::vector<uint16_t> raw;
     std::vector<uint32_t> pixels;
+    badlands::Camera camera;
+    bool inBadlands=false;
     Packet p;
     unsigned frame=0;
     Uint64 start=0;
@@ -254,7 +256,11 @@ static void run(SDL_Window *win){
     static const Point quad[]={{0,0,0,1,~0u,0,0,0},{800,0,0,1,~0u,0,1,0},{800,600,0,1,~0u,0,1,1},
                                 {0,0,0,1,~0u,0,0,0},{800,600,0,1,~0u,0,1,1},{0,600,0,1,~0u,0,0,1}};
     while(fread(&p,sizeof(p),1,stdin)==1){
-        if(p.op==SHIP_POSE){
+        if(p.op==WORLD_CAMERA){
+            WorldCamera source;
+            readData(&source,sizeof source);
+            camera.set(source);
+        }else if(p.op==SHIP_POSE){
             ShipPose pose;
             readData(&pose,sizeof pose);
             battle.get(p.id,p.flags).pose(pose);
@@ -356,6 +362,7 @@ static void run(SDL_Window *win){
                     ++calls;triangles+=2;
                 }
                 battle.ships.clear();
+                inBadlands=false;
                 frame=0;
             }else{
                 if(!frame)start=SDL_GetPerformanceCounter();
@@ -385,11 +392,27 @@ static void run(SDL_Window *win){
                     return litShip(d)&&(fleet[hd::primary(shipTextures.at(d.texture))].lights.mask&8);
                 });
                 bool processing=false,geometry=false,emitted=false,finished=false,stormDrawn=false;
+                // The core can leave the frustum during a camera orbit. Once a
+                // group 141 layer identifies the mission, keep the same field.
+                if(!inBadlands)inBadlands=std::any_of(draws.begin(),draws.end(),[&](const Draw &d){
+                    // The portrait can still see the storm while the main
+                    // camera faces away. It never receives the HD world pass.
+                    return d.cmd.op==DRAW&&storm.count(d.texture);
+                });
                 bool plasma=false;
+                auto drawStorm=[&]{
+                    if(plasma||!processing||!inBadlands||!camera.valid||!fx||
+                       !(overlay.post()&retro::gl::Nebula))return;
+                    region(0,0,800,446,true);
+                    fx->storm({0,H-803,W,803,1},seconds,camera,post->sceneDepth());
+                    plasma=stormDrawn=true;
+                    ++calls;++triangles;
+                };
                 const bool waves=fx&&(overlay.post()&retro::gl::Shield);
                 bool waveDrawn=false;
                 auto composite=[&]{
                     if(!processing)return;
+                    drawStorm();
                     unsigned layers=overlay.post();
                     if(stormDrawn)layers&=~retro::gl::Nebula;
                     if(waves)layers&=~retro::gl::Shield;
@@ -457,6 +480,7 @@ static void run(SDL_Window *win){
                                 continue;
                             }
                         }
+                        if(world&&depth&&(c.flags&(retro::gl::Add|retro::gl::AlphaAdd)))drawStorm();
                         // The stock effect is a projected UV sphere, also drawn
                         // in the HUD portrait. Only replace the world instance.
                         if(waves&&processing&&world&&depth&&(c.flags&retro::gl::Add)){
@@ -474,19 +498,8 @@ static void run(SDL_Window *win){
                         int layer=world&&(overlay.post()&retro::gl::Nebula)&&storm.count(d.texture)?storm.at(d.texture):0;
                         if(layer){
                             stormDrawn=true;
-                            if(layer==3&&fx&&processing&&depth&&c.count){
-                                // Replace only the verified Badlands core. The original
-                                // cloud sheets retain their parallax in front of it.
-                                if(!plasma){
-                                    auto &anchor=vertices[d.offset];
-                                    float pan=.55f*std::atan((210-anchor.x)/300);
-                                    float tilt=.32f*std::atan(anchor.y/223);
-                                    fx->storm({0,H-803,W,803,1},seconds,pan,tilt);
-                                    plasma=true;
-                                    ++calls;++triangles;
-                                }
-                                continue;
-                            }
+                            drawStorm();
+                            if(plasma&&layer==3)continue;
                             canvas.gasLayer(plasma?5:layer,seconds);
                             if(capture&&frame==100)fprintf(stderr,"Badlands layer %d triangles %u\n",layer,c.count/3);
                         }
@@ -584,7 +597,7 @@ static void run(SDL_Window *win){
             if(auto err=glGetError()){fprintf(stderr,"GL error %x\n",err);throw std::runtime_error("GL");}
             overlay.present(win);
             input(win,p.flags,overlay);
-            draws.clear();vertices.clear();
+            draws.clear();vertices.clear();camera.valid=false;
         }else throw std::runtime_error("protocolo");
     }
 }

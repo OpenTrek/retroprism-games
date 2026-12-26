@@ -2,6 +2,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <X11/XKBlib.h>
 static Display *disp;
 static Window win;
 static Atom closeAtom;
@@ -13,6 +14,7 @@ static void openWindow(void){
     if(headless||disp||gpu||initGPU())return;
     disp=XOpenDisplay(NULL);
     if(!disp){LOG("No se puede abrir la pantalla X11\n");exit(2);}
+    XkbSetDetectableAutoRepeat(disp,True,NULL);
     int screen=DefaultScreen(disp);
     win=XCreateSimpleWindow(disp,RootWindow(disp,screen),0,0,800,600,0,0,0);
     XStoreName(disp,win,"Star Trek: Deep Space Nine - Dominion Wars | RetroPrism CPU");
@@ -46,18 +48,37 @@ static U virtualKey(KeySym k){
     case XK_Left:return 37;case XK_Up:return 38;case XK_Right:return 39;case XK_Down:return 40;
     default:return 0;}
 }
+// The retail message loop calls TranslateMessage before DispatchMessage.
+// Escape opens the mission menu through WM_CHAR, once per physical press.
+enum { KeyDown=0x100, KeyUp=0x101, CharMessage=0x102, EscapeKey=27 };
+static U pendingEscape;
+static U keyParams(U type,U key,U scan){
+    U flags=type==KeyUp?0xc0000000u:keymap[key]?0x40000000u:0;
+    keymap[key]=type==KeyDown?0x8000:0;
+    if(key==EscapeKey)scan=1; // Win32 set 1, not the SDL USB usage.
+    return 1|(scan<<16)|flags;
+}
+static U translateMessage(const U *m){
+    if(m[1]==KeyDown && m[2]==EscapeKey && !(m[3]&0x40000000u))
+        pendingEscape=m[3];
+    return m[1]==KeyDown||m[1]==KeyUp;
+}
 static U pollmsg(U *m,U remove){
     static int start;
     U type=0,key=0,xy=0;
     if(quit){quit=0;type=18;}
     else if(!start && wndproc){start=1;type=28;key=1;}
+    else if(pendingEscape){
+        type=CharMessage;key=EscapeKey;xy=pendingEscape;
+        if(remove&1)pendingEscape=0;
+    }
     else if(gpu&&nextEvent<eventCount){
         Input e=events[nextEvent++];
         if(e.type==18 || (e.type==256 && e.key==123))exit(0);
         type=e.type;
-        if(type==256||type==257){
-            key=e.key&255;keymap[key]=type==256?0x8000:0;
-            xy=1|((U)e.x<<16)|(type==257?0xc0000000u:0);
+        if(type==KeyDown||type==KeyUp){
+            key=e.key&255;
+            xy=keyParams(type,key,e.x);
         }else{
             if(type==513||type==516)buttons|=e.key;
             if(type==514||type==517)buttons&=~e.key;
@@ -72,8 +93,8 @@ static U pollmsg(U *m,U remove){
         if(ev.type==KeyPress||ev.type==KeyRelease){
             key=virtualKey(XLookupKeysym(&ev.xkey,0));
             if(key==123)exit(0);
-            type=ev.type==KeyPress?256:257;keymap[key]=type==256?0x8000:0;
-            xy=1|((ev.xkey.keycode-8)<<16)|(type==257?0xc0000000u:0);break;
+            type=ev.type==KeyPress?KeyDown:KeyUp;
+            xy=keyParams(type,key,ev.xkey.keycode-8);break;
         }
         if(ev.type==MotionNotify||ev.type==ButtonPress||ev.type==ButtonRelease){
             int x=ev.xmotion.x,y=ev.xmotion.y;

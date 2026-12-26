@@ -1,4 +1,5 @@
 #include "effects-preview.hpp"
+#include "badlands-shader.hpp"
 #include "visual/mods.hpp"
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
@@ -30,12 +31,11 @@ void main(){
     gl_Position=vec4(2.*p-1.,2.*depth-1.,1.);
 }
 )GLSL";
-constexpr auto fragment=R"GLSL(
+constexpr auto common=R"GLSL(
 in vec2 uv;
 layout(location=0) out vec4 pixel;
 layout(location=1) out vec4 glow;
 layout(location=2) out vec4 selected;
-uniform float aspect;
 uniform bool mission;
 uniform sampler2DArray atlas;
 uniform float t,divider;
@@ -64,64 +64,8 @@ float fbm(vec2 p){
     }
     return v;
 }
-// Sample a rotating column through its thickness. The angle of each
-// filament follows the winding flow up to the flared cloud deck.
-vec3 vortex(vec3 sky,vec2 p,float seed,float width){
-    float y=p.y;
-    float drift=sin(7.*y+seed+t*.6)*.037+sin(15.*y-t*.75+seed)*.015;
-    float cap=smoothstep(.21,.46,abs(y));
-    float r=width*(.72+cap*1.7+.16*sin(y*17.+t+seed));
-    float x=(p.x-drift)/r;
-    if(abs(x)>1.65)return sky;
-    vec3 light=vec3(0.);
-    float trans=1.;
-    for(int i=0;i<12;++i){
-        float z=1.3-(float(i)+.5)*.215;
-        float radius=length(vec2(x,z));
-        float a=atan(z,x)+y*12.-t*1.7+seed;
-        vec2 spin=vec2(cos(a),sin(a))*radius;
-        vec2 field=spin*2.6+vec2(seed,y*6.-t*.82);
-        float turbulence=noise(field)*.58+noise(field*2.7)*.29+noise(field*6.7)*.13;
-        float wall=radius+.85*(turbulence-.5);
-        float density=smoothstep(.16,.86,turbulence)*(1.-smoothstep(.72,1.21,wall));
-        float strands=pow(.5+.5*cos(a*5.+9.*turbulence),3.);
-        float glow=density*(.9+1.2*strands+cap);
-        light+=trans*glow*mix(vec3(.94,.23,.045),vec3(1.,.86,.43),turbulence)*.45;
-        trans*=exp(-density*.39);
-    }
-    return sky*trans+light;
-}
-vec3 badlands(bool hd){
-    vec2 p=(uv-.5)*vec2(aspect,1.);
-    if(mission)p+=hit;
-    float h=abs(p.y);
-    vec2 q=vec2(p.x*.64,.93)/(h+.17);
-    vec2 plane=.39*q+vec2(.014*t,.09*t);
-    if(p.y<0.)plane+=vec2(.37,.63);
-    plane+=vec2(.5,.08);
-    vec3 deck=layer(plane,2.);
-    vec3 cloud=layer(.52*plane+vec2(.02*t,0.),0.);
-    vec3 band=layer(vec2(.5+.42*p.x+.04*sin(.12*t),.5-p.y*.83),1.);
-    vec3 wisp=layer(vec2(.5+(p.x-.32)*1.7,.5-p.y),3.);
-    if(!hd)return vec3(.11,.03,.012)+band*.78+(.54*deck+.67*cloud)*smoothstep(.0,.24,h)+wisp*.32;
-    vec2 field=plane*4.2+vec2(.08*sin(5.*p.x+t*.19),.03*t);
-    // Break up the repeated archive cloud planes with a drifting flow.
-    field+=vec2(noise(field*1.6+t*.12),noise(field*1.3-t*.08))*.58;
-    float wind=fbm(field+vec2(0.,-.06*t));
-    float depth=fbm(field*1.8+wind*2.4);
-    float density=smoothstep(.3,.87,.53*wind+.47*depth+.15*deck.r);
-    vec3 sky=mix(vec3(.09,.019,.024),vec3(1.10,.26,.06),density);
-    sky+=deck*depth*.49+cloud*.17+band*.3+wisp*.14;
-    sky*=mix(.46,1.24,smoothstep(.18,.73,depth));
-    sky*=1.-.43*smoothstep(.25,.5,h);
-    sky=mix(sky,vec3(1.9,.55,.16),exp(-h*13.)*(.82+.18*wind));
-    sky+=vec3(1.5,1.26,.68)*exp(-h*83.)*(.66+.34*wind);
-    sky=vortex(sky,p-vec2(-.31,.08),1.7,.051);
-    sky=vortex(sky,p-vec2(.45,-.04),4.3,.104);
-    sky=vortex(sky,p-vec2(-.75,.0),7.9,.12);
-    if(mission)return .83*(1.-exp(-sky*vec3(1.17,.99,.86)));
-    return 1.-exp(-sky*1.32);
-}
+)GLSL";
+constexpr auto fragment=R"GLSL(
 vec3 impact(bool hd){
     vec2 scale=mission?vec2(.44):vec2(.364,.32);
     vec2 d=(uv-.5)/scale;
@@ -173,7 +117,7 @@ vec3 impact(bool hd){
 }
 void main(){
     bool hd=uv.x>=divider;
-    pixel=vec4(stage==0?badlands(hd):impact(hd),1.);
+    pixel=vec4(impact(hd),1.);
     if(mission&&stage!=0){
         if(any(isnan(pixel.rgb))||any(isinf(pixel.rgb)))discard;
         pixel.a=.76*min(1.,max(pixel.r,pixel.b));
@@ -201,7 +145,8 @@ void loadArray(unsigned &texture,const catalog::Archive &archive,int group,int s
 }
 
 Effects::Effects(const Context &context,const catalog::Archive &archive,ShieldFrames *mission){
-    shader=context.program(vertex,fragment);
+    shader=context.program(vertex,(std::string(common)+fragment).c_str());
+    plasma=context.program(vertex,(std::string(common)+badlands::fragment).c_str());
     glGenVertexArrays(1,&vao);
     loadArray(clouds,archive,141,256,4);
     loadArray(shields,archive,145,64,22,mission);
@@ -237,10 +182,17 @@ Effects::~Effects(){
     glDeleteTextures(1,&clouds);
     glDeleteTextures(1,&shields);
     glDeleteVertexArrays(1,&vao);
+    glDeleteProgram(plasma);
     glDeleteProgram(shader);
 }
-void Effects::draw(Canvas &canvas,bool shield,bool dominion,float seconds,float divider,float hitX,float hitY){
-    if(shield){
+void Effects::draw(Canvas &canvas,bool shield,bool dominion,float seconds,float divider,float hitX,float hitY,
+                   const badlands::Flight &flight){
+    if(!shield){
+        glDisable(GL_BLEND);
+        sky(seconds,divider,flight.camera(),false);
+        return;
+    }
+    {
         canvas.begin(points.data(),points.size(),1144,700);
         unsigned offset=0;
         for(auto &part:parts){
@@ -248,20 +200,59 @@ void Effects::draw(Canvas &canvas,bool shield,bool dominion,float seconds,float 
             offset+=part.triangles.size();
         }
     }
-    pass(shield,dominion,seconds,divider,hitX,hitY,nullptr);
+    pass(dominion,seconds,divider,hitX,hitY,nullptr);
 }
-void Effects::storm(const Area &area,float seconds,float pan,float tilt){
-    pass(false,false,seconds,0,pan,tilt,&area);
+void Effects::storm(const Area &area,float seconds,const badlands::Camera &camera,unsigned depthTexture){
+    // Read opaque scene depth without a framebuffer feedback loop. The
+    // following world batches and post processing use the same depth again.
+    GLint program,array,viewport[4],previousTexture;
+    glGetIntegerv(GL_CURRENT_PROGRAM,&program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&array);
+    glGetIntegerv(GL_VIEWPORT,viewport);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,0,0);
+    glActiveTexture(GL_TEXTURE1);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&previousTexture);
+    glBindTexture(GL_TEXTURE_2D,depthTexture);
+    glActiveTexture(GL_TEXTURE0);
+    glViewport(area.x,area.y,area.width,area.height);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    sky(seconds,0,camera,true);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D,previousTexture);
+    glActiveTexture(GL_TEXTURE0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depthTexture,0);
+    glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
+    glBindVertexArray(array);
+    glUseProgram(program);
+}
+void Effects::sky(float seconds,float divider,const badlands::Camera &camera,bool mission){
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,clouds);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glUseProgram(plasma);
+    glBindVertexArray(vao);
+    glUniform1i(glGetUniformLocation(plasma,"mission"),mission);
+    glUniform1f(glGetUniformLocation(plasma,"divider"),divider);
+    glUniform1i(glGetUniformLocation(plasma,"sceneDepth"),1);
+    glUniform1i(glGetUniformLocation(plasma,"atlas"),0);
+    glUniform1f(glGetUniformLocation(plasma,"t"),seconds);
+    glUniform3fv(glGetUniformLocation(plasma,"eye"),1,camera.eye);
+    glUniformMatrix3fv(glGetUniformLocation(plasma,"rays"),1,GL_FALSE,camera.rays);
+    glUniform2fv(glGetUniformLocation(plasma,"projectionZ"),1,camera.depth);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,0);
 }
 void Effects::wave(const Area &area,bool dominion,float age,float x,float y){
-    pass(true,dominion,age,0,x,y,&area);
+    pass(dominion,age,0,x,y,&area);
 }
 void Effects::shell(const float *matrix,unsigned flags,bool dominion,float age){
     // The game supplies the shell and its animation frame, but no contact
     // coordinate. Start on the upper forward quadrant in shield UV space.
-    pass(true,dominion,age,0,.36f,.48f,nullptr,matrix,flags);
+    pass(dominion,age,0,.36f,.48f,nullptr,matrix,flags);
 }
-void Effects::pass(bool shield,bool dominion,float seconds,float divider,float hitX,float hitY,const Area *area,
+void Effects::pass(bool dominion,float seconds,float divider,float hitX,float hitY,const Area *area,
                    const float *matrix,unsigned flags){
     // The mission draws into the scene MRT between Canvas batches. Keep
     // its depth buffer for occlusion and leave the HUD scissor intact.
@@ -278,20 +269,19 @@ void Effects::pass(bool shield,bool dominion,float seconds,float divider,float h
         glCullFace(flags&CullCW?GL_BACK:GL_FRONT);
     }else glDisable(GL_CULL_FACE);
     glDepthMask(GL_FALSE);
-    if(shield){glEnable(GL_BLEND);glBlendFunc(GL_ONE,area||matrix?GL_ONE_MINUS_SRC_ALPHA:GL_ONE);}
-    else glDisable(GL_BLEND);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE,area||matrix?GL_ONE_MINUS_SRC_ALPHA:GL_ONE);
     glUseProgram(shader);
     glBindVertexArray(vao);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY,shield?shields:clouds);
+    glBindTexture(GL_TEXTURE_2D_ARRAY,shields);
     glUniform1i(glGetUniformLocation(shader,"mission"),area||matrix);
     glUniform1f(glGetUniformLocation(shader,"depth"),area?area->depth:.5f);
-    glUniform1f(glGetUniformLocation(shader,"aspect"),area?float(area->width)/area->height:1144.f/700);
     glUniform1i(glGetUniformLocation(shader,"atlas"),0);
     glUniform1f(glGetUniformLocation(shader,"t"),seconds);
     glUniform1f(glGetUniformLocation(shader,"divider"),divider);
     glUniform2f(glGetUniformLocation(shader,"hit"),hitX,hitY);
-    glUniform1i(glGetUniformLocation(shader,"stage"),matrix?2:shield);
+    glUniform1i(glGetUniformLocation(shader,"stage"),matrix?2:1);
     glUniform1i(glGetUniformLocation(shader,"dominion"),dominion);
     if(matrix)glUniformMatrix4fv(glGetUniformLocation(shader,"shell"),1,GL_FALSE,matrix);
     glDrawArrays(GL_TRIANGLES,0,matrix?shellTriangles*3:3);

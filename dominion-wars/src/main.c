@@ -188,6 +188,7 @@ static U dispatch(U id,U *r) {
     ST(CreateWindowExA):openWindow();LOG("Ventana %s\n",S(c));return 0x1001;
     ST(DefWindowProcA):return 0;
     ST(PostQuitMessage):quit=1;return 0;
+    ST(TranslateMessage):return translateMessage(A(a));
     ST(PeekMessageA):return pollmsg(A(a),e);
     ST(DispatchMessageA):return ((U(WIN*)(U,U,U,U))wndproc)(V(a),A(a)[1],A(a)[2],A(a)[3]);
     ST(MessageBoxA):ST(MessageBoxExA):LOG("Mensaje %s | %s\n",S(c),S(b));return 1;

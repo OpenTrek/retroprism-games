@@ -1,8 +1,9 @@
 #pragma once
 #include <stdint.h>
 // Never send pointers over the socket. Field layouts must match on i386 and x86-64.
-enum { UPLOAD=1, CLEAR, DRAW, SWAP, MENU, SHIP_POSE, IMPACT };
+enum { UPLOAD=1, CLEAR, DRAW, SWAP, MENU, SHIP_POSE, IMPACT, WORLD_CAMERA };
 typedef struct { float rows[3][4]; } ShipPose;
+typedef struct { float view[4][4],projection[4][4]; } WorldCamera;
 typedef struct { float local[3],loss; } ImpactEvent;
 typedef struct {
     uint32_t op, id, flags, count;
