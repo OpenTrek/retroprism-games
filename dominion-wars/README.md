@@ -14,11 +14,14 @@ The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the o
 
 ## Launch
 
-Run these commands from `games/dominion-wars/`. Choose one per session.
+From the repository root, use `./launch.sh --game dominion-wars` or `./viewer.sh --game dominion-wars`. You can omit `--game dominion-wars` when this is the only profile.
+
+The following commands run directly from `games/dominion-wars/`. Choose one per session.
 
 ```bash
 ./launch.sh
-./test-sabre.sh
+./launch.sh --sabre
+./viewer.sh
 ```
 
 The launcher looks for this path relative to the parent of the repository.
@@ -27,15 +30,15 @@ The launcher looks for this path relative to the parent of the repository.
 Star Trek - Deep Space Nine - Dominion Wars (USA)/Star Trek - Deep Space Nine - Dominion Wars (USA).bin
 ```
 
-If your image is elsewhere, pass its quoted path as the first argument to either script. On first launch, `prepare.py` checks the image and builds the game under `.local/dominion-wars-usa/` at the repository root. Later runs reuse the installation.
+If your image is elsewhere, pass its quoted path to `./launch.sh` after any `--sabre` flag or set `DW_BIN` for either script. Relative paths start in your current working directory. On first launch, `prepare.py` checks the image and builds the game under `.local/dominion-wars-usa/` at the repository root. Later runs reuse the installation.
 
 To start the first mission, follow **New Game → Federation Alliance Missions → Fleet Setup → Sabre → Captain → Monique Bilecki → Launch Fleet**. The game is in English. The RetroPrism panels use Spanish labels.
 
-The Sabre test applies a yellow 1024 × 1024 grid to the hull and its thumbnail. Quit with **F12** and run `./launch.sh` to return to the normal texture pack.
+The Sabre test (`./launch.sh --sabre` or `./test-sabre.sh`) applies a yellow 1024 × 1024 grid to the hull and its thumbnail. Quit with **F12** and run `./launch.sh` to return to the normal texture pack.
 
 ## Model viewer
 
-From the repository root, run `./viewer.sh`. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
+Run `./viewer.sh` from `games/dominion-wars/` or `./viewer.sh --game dominion-wars` from the repository root. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
 
 The catalog includes 14 planets and moons, 12 ships and Deep Space Nine. The viewer reads original triangle indices, positions, normals, UVs and indexed textures, including the intact ship parts at the first level of detail. It uses the same RGB555 conversion, replacement PNG lookup and OpenGL texture sampling as the game. The camera, background and lighting are independent. L approximates the first mission's warm tint. Mission effects, animations and damage states are outside the preview.
 

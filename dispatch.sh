@@ -1,0 +1,66 @@
+#!/bin/bash
+# Shared entry point for the repository shortcuts. Keep the caller's working directory.
+set -eu
+games=$(cd -- "$(dirname "$0")" && pwd)
+tool=${1:-}
+case "$tool" in
+    launch|viewer) shift ;;
+    *) echo "Expected launch or viewer." >&2; exit 2 ;;
+esac
+
+profiles=()
+for launcher in "$games"/*/launch.sh; do
+    [[ -f "$launcher" && -x "$launcher" ]] || continue
+    dir=${launcher%/*}
+    profiles+=("${dir##*/}")
+done
+
+list_profiles() {
+    for id in "${profiles[@]}"; do
+        printf '%s\n' "$id"
+    done
+}
+
+case ${1:-} in
+    --list) list_profiles; exit 0 ;;
+    --help|-h)
+        echo "Usage: ./$tool.sh [--game ID] [--] [arguments...]"
+        echo "       ./$tool.sh --list"
+        exit 0 ;;
+    --game)
+        if [[ -z ${2:-} ]]; then
+            echo "Missing game ID after --game." >&2
+            exit 2
+        fi
+        game=$2
+        shift 2 ;;
+    *)
+        case ${#profiles[@]} in
+            0) echo "No game profiles found." >&2; exit 1 ;;
+            1) game=${profiles[0]} ;;
+            *)
+                echo "Select a game with --game ID. Available games:" >&2
+                list_profiles >&2
+                exit 2 ;;
+        esac ;;
+esac
+if [[ ${1:-} == -- ]]; then shift; fi
+
+# Only execute entries discovered above, even if the caller supplies a path.
+entry=
+for id in "${profiles[@]}"; do
+    if [[ "$id" == "$game" ]]; then
+        entry="$games/$id/$tool.sh"
+        break
+    fi
+done
+if [[ -z "$entry" ]]; then
+    echo "Unknown game '$game'. Available games:" >&2
+    list_profiles >&2
+    exit 2
+fi
+if [[ ! -f "$entry" || ! -x "$entry" ]]; then
+    echo "Game '$game' does not provide $tool.sh." >&2
+    exit 1
+fi
+exec "$entry" "$@"
