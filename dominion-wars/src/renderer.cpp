@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "planet-filter.hpp"
 #include "visual/overlay.hpp"
 #include "visual/gl.hpp"
 #include "visual/post.hpp"
@@ -12,6 +13,7 @@
 #include <vector>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 #include <memory>
 
 using retro::gl::Point;
@@ -131,6 +133,8 @@ static void run(SDL_Window *win){
     retro::Overlay overlay(ctx,getenv("DW_DETAIL")?retro::gl::Detail:0u,getenv("DW_STATS"),"dominion-wars");
     std::unique_ptr<retro::gl::PostProcess> post;
     retro::Mods mods;
+    const int planetMode=planet::load();
+    std::unordered_set<GLuint> planets;
     int ready=1;
     reply(&ready,4);
     std::vector<Point> vertices;
@@ -163,8 +167,14 @@ static void run(SDL_Window *win){
                 unsigned c=raw[i],r=(c>>(p.flags?10:11))&31,g=(c>>5)&(p.flags?31:63),b=c&31;
                 pixels[i]=(c==p.count?0:0xff000000)|(r*255/31)|((g*255/(p.flags?31:63))<<8)|((b*255/31)<<16);
             }
-            if(p.id>1)mods.replace(pixels,p.w,p.h);
+            std::string key;
+            if(p.id>1)mods.replace(pixels,p.w,p.h,planetMode>=0?&key:nullptr);
             glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,p.w,p.h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            if(planetMode>=0 && planet::matches(key)){
+                planets.insert(tex);
+                if(planetMode>=2)glGenerateMipmap(GL_TEXTURE_2D);
+                fprintf(stderr,"Planet filter %s %s\n",planet::names[planetMode],key.c_str());
+            }else planets.erase(tex);
         }else if(p.op==DRAW||p.op==CLEAR){
             unsigned off=vertices.size();
             if(p.count>8192||off>4000000)throw std::runtime_error("geometría");
@@ -230,6 +240,8 @@ static void run(SDL_Window *win){
                         ++calls;
                         if(!(c.flags&retro::gl::Lines))triangles+=c.count/3;
                         unsigned effects=world?overlay.modules(c.flags,d.texture):0u;
+                        if(world&&planetMode>=0&&planets.count(d.texture))
+                            effects=(effects&~retro::gl::Linear)|planet::modes[planetMode];
                         canvas.draw(d.offset,c.count,d.texture,c.flags|effects);
                     }
                 }

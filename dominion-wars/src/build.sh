@@ -12,5 +12,6 @@ ld -m elf_i386 -o ../play/dominion -dynamic-linker /lib/ld-linux.so.2 -z noexecs
  main.o retail.o -L/lib/i386-linux-gnu -l:libgcc_s.so.1 -l:libc.so.6 -l:libm.so.6 -l:libX11.so.6
 gcc -std=gnu11 -O2 -Wall "$src/audio-output.c" -o ../play/audio-output -lSDL2
 cmake -S "$src/../../.." -B graphics -DCMAKE_BUILD_TYPE=Release
-cmake --build graphics --target renderer -j4
+cmake --build graphics --target renderer model-viewer -j4
 install -m755 graphics/renderer ../play/renderer
+install -m755 graphics/model-viewer ../play/model-viewer

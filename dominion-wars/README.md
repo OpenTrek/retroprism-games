@@ -33,6 +33,31 @@ To start the first mission, follow **New Game → Federation Alliance Missions �
 
 The Sabre test applies a yellow 1024 × 1024 grid to the hull and its thumbnail. Quit with **F12** and run `./launch.sh` to return to the normal texture pack.
 
+## Model viewer
+
+From the repository root, run `./viewer.sh`. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
+
+The catalog includes 14 planets and moons, 12 ships and Deep Space Nine. The viewer reads original triangle indices, positions, normals, UVs and indexed textures, including the intact ship parts at the first level of detail. It uses the same RGB555 conversion, replacement PNG lookup and OpenGL texture sampling as the game. The camera, background and lighting are independent. L approximates the first mission's warm tint. Mission effects, animations and damage states are outside the preview.
+
+| Input | Action |
+| --- | --- |
+| Click a row or use arrows | Select a model |
+| Tab | Switch between planets and the fleet |
+| Left drag, right drag, wheel | Rotate, pan and zoom |
+| R / W | Reset the camera / toggle wireframe |
+| C / L | Toggle Badland Moon clouds / switch lighting |
+| A | Switch between full and split views. Drag the divider to compare the same surface. |
+| 1 / 2 / 3 / 4 | Nearest, bilinear, trilinear or bicubic sampling |
+| G on the planets tab | Save the selected sampling mode for the catalog's planet textures and first mission cloud layer at the next game launch |
+| D on the planets tab | Restore the game's normal F1 filter selection |
+| Esc / F12 | Exit |
+
+The initial comparison uses nearest sampling on the left and bicubic on the right. Bicubic reconstructs enlarged pixels from a 4 × 4 neighborhood, then blends into trilinear filtering at distance. Mipmaps are computed on the GPU from the original texture. The process smooths block edges without adding source detail. It leaves mesh silhouettes unchanged.
+
+Previewing a filter leaves the game settings untouched. G and D write only `.local/dominion-wars-usa/planet-filter.conf`. The override follows original texture hashes even when a PNG replaces the image. It takes priority over F1 bilinear filtering for matching world draws. Fleet filters are preview only. Other F1 effects remain independent.
+
+To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display available. The hidden window exercises selection, rotation, zoom, wireframe, lighting and filter comparisons. It renders every model and writes PNG previews with the supplied prefix. Use an absolute prefix in an existing directory.
+
 ## Controls
 
 | Key | Action |
