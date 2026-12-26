@@ -18,17 +18,28 @@ inline Lamps emitters(int group,int sheet,int x,int y,const uint32_t *pixels){
     }
     auto power=[](int k){return static_cast<unsigned char>(std::clamp(k,0,255));};
     Lamps light{0,0,power(std::min((luma(pixel)-181)*4,(edge-40)*4))};
+    // A bright stripe needs dark neighbours on both sides. A single
+    // contrast edge also picks up registry lettering and large white panels.
+    if(group==32||group==34){
+        light={};
+        int peak=0;
+        if(x>=2&&x<254&&y>=2&&y<254){
+            auto p=pixels+256*y+x;
+            for(int d:{2,512})peak=std::max(peak,luma(pixel)-std::max(luma(p[-d]),luma(p[d])));
+        }
+        bool row=group==32?(x>148&&x<206&&y>163&&y<174):
+            (x<166&&y>2&&y<23)||(((x>19&&x<65)||(x>105&&x<153))&&y>41&&y<133);
+        if(!sheet&&row)light[2]=power(std::min((g-154)*3,(peak-32)*3));
+    }
     if(group==32){
         if(sheet&&y>156&&y<216&&x>124&&x<186)light[1]=power((b-r-26)*3);
         if(sheet&&x<68&&y>218)light[1]=power((b-r-34)*3);
-        if(sheet&&y>67&&y<80&&x>170&&x<198)light[0]=power((r-g-65)*3);
-        if(!sheet&&x>77&&x<86&&y>148&&y<185)light[0]=power((r-g-42)*3);
-        if(!sheet&&y>163&&y<174&&x>148&&x<206)light[2]=power((g-128)*3);
+        // Amber slits in the forward intake. The red centerline is paint.
+        if(sheet&&y>174&&y<201&&x>61&&x<107)light[0]=power((r-b-26)*4);
     }else if(group==34){
         if(!sheet&&x>185&&x<226&&y<23)light[0]=power((r-g-29)*3);
         if(!sheet&&x>194&&x<225&&y>=24&&y<198)light[1]=power((b-r-14)*4);
         if(!sheet&&x>75&&x<98&&y>40&&y<68)light[1]=power((b-g-22)*4);
-        if(!sheet&&x<166&&y<135&&g>198&&edge>26)light[2]=power((g-190)*4);
     }else if(group==40){
         light={};
         if(x>207&&x<235&&y>230)light[0]=power((r-172)*3);

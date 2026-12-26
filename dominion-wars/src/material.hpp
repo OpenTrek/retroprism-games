@@ -42,7 +42,7 @@ struct Pack {
     retro::gl::Maps maps{};
     unsigned mask=0,saved=0;
     int size=0;
-    bool tried=false;
+    bool tried=false,painted=false;
     unsigned color4K=0,clouds4K=0,lamps=0;
     void prepareLamps(int slot,const uint32_t *pixels);
     bool reduced=false,prefer2K=false;
@@ -64,7 +64,13 @@ struct Pack {
     void bind(retro::gl::Canvas &canvas,int slot,bool viewer)const{
         auto selected=maps;
         if((mask&variants)&&color4K)selected.texture[0]=color4K;
-        canvas.material(selected,mask&all,!ship(slot),viewer);
+        unsigned flags=mask&all;
+        // Replace legacy baked emission in memory, including existing installs.
+        if(flags&&painted&&lamps){
+            selected.texture[3]=lamps;
+            flags|=512u;
+        }
+        canvas.material(selected,flags,!ship(slot),viewer);
     }
     ~Pack();
     Pack()=default;

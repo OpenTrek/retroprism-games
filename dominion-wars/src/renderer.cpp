@@ -1,5 +1,6 @@
 #include "protocol.h"
-#include "combat.hpp"
+#include "shields.hpp"
+#include "effects-preview.hpp"
 #include "hud.hpp"
 #include "artwork.hpp"
 #include "planet-mesh.hpp"
@@ -150,10 +151,13 @@ static void run(SDL_Window *win){
     fprintf(stderr,"RetroPrism GL %s (%d) %s %dx%d\n",glGetString(GL_VERSION),ctx.version,ctx.device.c_str(),w,h);
     const char *preset=getenv("DW_HD_ALL");
     const bool allHD=preset&&std::string_view(preset)=="1";
+    const auto mode=getenv("DW_HUD_HD");
+    const bool hdUI=!mode||std::string_view(mode)!="0";
     // A session preset must not persist F1 changes over the user's modules.
     const unsigned modules=allHD?(retro::gl::Material|retro::gl::Post):
                            (getenv("DW_DETAIL")?retro::gl::Detail:0u);
-    retro::Overlay overlay(ctx,modules,getenv("DW_STATS"),allHD?nullptr:"dominion-wars");
+    const unsigned initial=modules|(hdUI&&allHD?retro::Overlay::ClassicHUD:0u);
+    retro::Overlay overlay(ctx,initial,getenv("DW_STATS"),allHD?nullptr:"dominion-wars",hdUI);
     std::unique_ptr<retro::gl::PostProcess> post;
     retro::Mods mods;
     orbit::Profiles profiles;
@@ -176,7 +180,6 @@ static void run(SDL_Window *win){
         std::unique_ptr<hull::Model> ship;
     };
     Style fleet[hd::Count];
-    bool geometryEnabled=false;
     for(int i=0;i<hd::Count;++i)if(hd::ship(i)&&hd::primary(i)==i){
         fleet[i].body=hull::Profile(hd::names[i]).saved;
         fleet[i].lights=sabre::Profile(hd::names[i]).saved;
@@ -184,19 +187,14 @@ static void run(SDL_Window *win){
             fleet[i].body.mask=(1u<<std::size(hull::keys))-1;
             fleet[i].lights.mask=sabre::all;
         }
-        geometryEnabled|=fleet[i].body.mask!=0;
     }
     combat::Battle battle;
     bool combatEnabled=!getenv("DW_COMBAT_DAMAGE")||std::string_view(getenv("DW_COMBAT_DAMAGE"))!="0";
-    const auto mode=getenv("DW_HUD_HD");
-    const bool hdUI=!mode||std::string_view(mode)!="0";
     hud::Fonts fonts;
     hud::Artwork art;
     std::unique_ptr<catalog::Archive> archive;
-    if(hdUI||geometryEnabled){
-        try{archive=std::make_unique<catalog::Archive>("rs/bolts/ds9blt.blt");}
-        catch(const std::exception &e){fprintf(stderr,"Archive unavailable: %s\n",e.what());}
-    }
+    try{archive=std::make_unique<catalog::Archive>("rs/bolts/ds9blt.blt");}
+    catch(const std::exception &e){fprintf(stderr,"Archive unavailable: %s\n",e.what());}
     if(hdUI&&archive){
         try{art.prepare(*archive);}
         catch(const std::exception &e){fprintf(stderr,"Incomplete UI catalog: %s\n",e.what());}
@@ -214,8 +212,15 @@ static void run(SDL_Window *win){
             fleet[i].ship.reset();
         }
     }
+    std::unique_ptr<preview::Effects> fx;
+    preview::ShieldFrames shieldFrames;
+    if(archive)try{
+        fx=std::make_unique<preview::Effects>(ctx,*archive,&shieldFrames);
+    }catch(const std::exception &e){
+        fprintf(stderr,"Mission effects unavailable: %s\n",e.what());
+    }
     archive.reset();
-    std::unordered_map<GLuint,int> shipTextures,storm;
+    std::unordered_map<GLuint,int> shipTextures,storm,shieldTextures;
     std::unordered_map<GLuint,int> materials;
     // Decode enabled packs before the simulation starts. A 4K PNG upload
     // during the first battle draw would block the frame and input stream.
@@ -252,7 +257,7 @@ static void run(SDL_Window *win){
         if(p.op==SHIP_POSE){
             ShipPose pose;
             readData(&pose,sizeof pose);
-            if(combatEnabled)battle.get(p.id,p.flags).pose(pose);
+            battle.get(p.id,p.flags).pose(pose);
         }else if(p.op==IMPACT){
             ImpactEvent hit;
             readData(&hit,sizeof hit);
@@ -271,8 +276,10 @@ static void run(SDL_Window *win){
             glBindTexture(GL_TEXTURE_2D,tex);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+            art.invalidate(tex);
             shipTextures.erase(tex);
             storm.erase(tex);
+            shieldTextures.erase(tex);
             originals.erase(tex);
             materials.erase(tex);
             highClouds.erase(tex);
@@ -297,15 +304,20 @@ static void run(SDL_Window *win){
                 }
             }
             std::string key;
-            bool identify=hdUI||(p.w==256&&p.h==256)||planetMode>=0||orbital||!settings.cloudLayer;
+            bool identify=hdUI||(fx&&p.w==64&&p.h==64)||(p.w==256&&p.h==256)||planetMode>=0||orbital||!settings.cloudLayer;
             bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,identify?&key:nullptr);
             if(hdUI&&!overridePNG&&!key.empty()&&!hud::button(key,pixels,p.w,p.h))
-                art.upgrade(key,pixels,p.w,p.h);
-            if(!overridePNG)if(int layer=badlandsLayer(key))storm[tex]=layer;
+                art.upgrade(key,pixels,p.w,p.h,tex);
+            if(!overridePNG){
+                if(int layer=badlandsLayer(key))storm[tex]=layer;
+                auto sprite=shieldFrames.find(key);
+                if(sprite!=shieldFrames.end())shieldTextures[tex]=sprite->second;
+            }
             int slot=hd::match(key);
             if(hd::ship(slot)&&!overridePNG){
                 shipTextures[tex]=slot;
-                if(fleet[hd::primary(slot)].lights.mask)library.pack[slot].prepareLamps(slot,pixels.data());
+                if(fleet[hd::primary(slot)].lights.mask||library.pack[slot].painted)
+                    library.pack[slot].prepareLamps(slot,pixels.data());
             }
             if(!overridePNG&&slot>=0&&library.pack[slot].size&&library.pack[slot].mask)
                 materials[tex]=slot;
@@ -373,12 +385,29 @@ static void run(SDL_Window *win){
                     return litShip(d)&&(fleet[hd::primary(shipTextures.at(d.texture))].lights.mask&8);
                 });
                 bool processing=false,geometry=false,emitted=false,finished=false,stormDrawn=false;
+                bool plasma=false;
+                const bool waves=fx&&(overlay.post()&retro::gl::Shield);
+                bool waveDrawn=false;
                 auto composite=[&]{
                     if(!processing)return;
-                    if(overlay.post()&(retro::gl::Shield|retro::gl::Sparks|retro::gl::Light))
+                    unsigned layers=overlay.post();
+                    if(stormDrawn)layers&=~retro::gl::Nebula;
+                    if(waves)layers&=~retro::gl::Shield;
+                    if(waves&&overlay.previewHit()){
+                        region(0,0,800,446,true);
+                        auto b=combat::previewHull(battle,draws,vertices);
+                        float rx=b.rx()*W/800/.44f,ry=b.ry()*H/600/.44f;
+                        preview::Area area{int(b.x()*W/800-rx*.5f),int(H-b.y()*H/600-ry*.5f),
+                            int(rx),int(ry),std::max(0.f,b.front-.01f*(1-b.front))};
+                        fx->wave(area,false,std::fmod(seconds,1.65f),.53f,.31f);
+                        waveDrawn=true;
+                        ++calls;++triangles;
+                    }
+                    if(layers&(retro::gl::Shield|retro::gl::Sparks|retro::gl::Light))
                         findFlash(*post,draws,vertices);
-                    auto mask=post->finish(overlay.post()&~(stormDrawn?retro::gl::Nebula:0u),overlay.previewHit(),emitted);
+                    auto mask=post->finish(layers,overlay.previewHit(),emitted||waveDrawn);
                     if(stormDrawn)mask|=retro::gl::Nebula;
+                    if(waveDrawn)mask|=retro::gl::Shield;
                     overlay.appliedPost(mask);
                     calls+=2+bool(mask&retro::gl::Sparks);
                     triangles+=2;
@@ -409,10 +438,56 @@ static void run(SDL_Window *win){
                         glClear((c.flags&1?GL_COLOR_BUFFER_BIT:0)|(c.flags&2?GL_DEPTH_BUFFER_BIT:0));
                         if(processing&&(c.flags&1))post->clearSelection();
                     }else{
+                        // Only substitute verified 2D mission artwork. Leave
+                        // the 3D preview, world, fonts and private PNGs alone.
+                        if(overlay.classicHUD()&&!world&&!depth){
+                            if((c.flags&retro::gl::Lines)&&c.x==0&&c.y==430&&c.w==164&&c.h==170){
+                                // The radar grid and range circles move with the camera.
+                                canvas.draw(d.offset,c.count,0,c.flags|retro::gl::SmoothLines);
+                                ++calls;
+                                continue;
+                            }
+                            if(auto variant=art.classicTexture(d.texture)){
+                                unsigned flags=retro::gl::Linear|retro::gl::ClampU|retro::gl::ClampV;
+                                if(!(c.flags&(retro::gl::Add|retro::gl::AlphaAdd)))flags|=retro::gl::Premultiplied;
+                                canvas.draw(d.offset,c.count,variant,c.flags|flags);
+                                overlay.appliedHUD();
+                                ++calls;
+                                triangles+=c.count/3;
+                                continue;
+                            }
+                        }
+                        // The stock effect is a projected UV sphere, also drawn
+                        // in the HUD portrait. Only replace the world instance.
+                        if(waves&&processing&&world&&depth&&(c.flags&retro::gl::Add)){
+                            auto sprite=shieldTextures.find(d.texture);
+                            combat::Shell shell;
+                            if(sprite!=shieldTextures.end()&&sprite->second%11&&
+                               combat::fitShell(shell,vertices.data()+d.offset,c.count)){
+                                int frameIndex=sprite->second;
+                                fx->shell(shell.data(),c.flags,frameIndex>=11,combat::shieldAge(frameIndex));
+                                waveDrawn=true;
+                                ++calls;triangles+=preview::Effects::shellTriangles;
+                                continue;
+                            }
+                        }
                         int layer=world&&(overlay.post()&retro::gl::Nebula)&&storm.count(d.texture)?storm.at(d.texture):0;
                         if(layer){
                             stormDrawn=true;
-                            canvas.gasLayer(layer,seconds);
+                            if(layer==3&&fx&&processing&&depth&&c.count){
+                                // Replace only the verified Badlands core. The original
+                                // cloud sheets retain their parallax in front of it.
+                                if(!plasma){
+                                    auto &anchor=vertices[d.offset];
+                                    float pan=.55f*std::atan((210-anchor.x)/300);
+                                    float tilt=.32f*std::atan(anchor.y/223);
+                                    fx->storm({0,H-803,W,803,1},seconds,pan,tilt);
+                                    plasma=true;
+                                    ++calls;++triangles;
+                                }
+                                continue;
+                            }
+                            canvas.gasLayer(plasma?5:layer,seconds);
                             if(capture&&frame==100)fprintf(stderr,"Badlands layer %d triangles %u\n",layer,c.count/3);
                         }
                         auto match=world?planets.find(d.texture):planets.end();

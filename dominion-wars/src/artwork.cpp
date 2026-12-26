@@ -1,4 +1,5 @@
 #include "artwork.hpp"
+#include "classic.hpp"
 #include "hud.hpp"
 #include "type.hpp"
 #include "chart.hpp"
@@ -513,6 +514,7 @@ Image outlined(const std::vector<uint16_t> &src,int w,int h,uint16_t back,uint16
     return out;
 }
 }
+Image traceTrim(const Image &im){return trimFrame(im);}
 // Interpolate along the more continuous diagonal of each texel cell.
 // Smooth transitions with similar gradients remain bilinear. All channels
 // are premultiplied, so transparent padding cannot introduce black fringes.
@@ -562,8 +564,17 @@ void Artwork::prepare(const Archive &a){
         for(int y=0;y<im.h;++y)for(int x=0;x<im.w;++x)
             data[y*w+x]=rgba(im.pixels[y*im.w+x]);
         sprites.emplace(retro::Mods::keyOf(data,w,h),Sprite{g,id,im.w,im.h});
+        // The engine reflects the upper shield segments vertically inside
+        // their unpadded rectangle to make the lower bank.
+        if((g==187||g==204)&&((id>=64&&id<=71)||(id>=80&&id<=87))){
+            for(int y=0;y<im.h/2;++y)
+                std::swap_ranges(data.begin()+y*w,data.begin()+(y+1)*w,data.begin()+(im.h-y-1)*w);
+            sprites.emplace(retro::Mods::keyOf(data,w,h),Sprite{g,id+8,im.w,im.h});
+        }
     };
-    for(int g:{161,162,163,175,180,182,183,184,187,191,192,197,199,200,201,204,208}){
+    // Groups 171–174 carry the separately tinted damage quadrants of
+    // the fleet silhouettes. The game chooses each quadrant independently.
+    for(int g:{161,162,163,171,172,173,174,175,180,182,183,184,187,191,192,197,199,200,201,204,208}){
         for(int i=0;i<a.count(g);++i){
             if(a.type(g,i)!=28)continue;
             // Fog tiles are gameplay masks, not minimap icons.
@@ -857,7 +868,17 @@ void Artwork::prepare(const Archive &a){
     if(trace)fprintf(stderr,"UI catalog: %zu sprites, %zu menu patches\n",sprites.size(),patches.size());
 }
 
-bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &w,int &h)const{
+void Artwork::invalidate(unsigned original){
+    auto it=variants.find(original);
+    if(it==variants.end())return;
+    glDeleteTextures(1,&it->second);
+    variants.erase(it);
+}
+unsigned Artwork::classicTexture(unsigned original)const{
+    auto it=variants.find(original);
+    return it==variants.end()?0:it->second;
+}
+bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &w,int &h,unsigned original){
     auto it=sprites.find(key);
     if(it==sprites.end())return false;
     const auto &s=it->second;
@@ -883,6 +904,30 @@ bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &
         cairo_surface_flush(surface.s);
         if(cairo_status(surface.cr)!=CAIRO_STATUS_SUCCESS)return false;
     }
+    // Keep both versions resident so F1 can switch mid-mission without
+    // asking the game to resend a texture or changing its coordinates.
+    if(original){
+        auto hd=classic::rebuild(base,s.group,s.index);
+        if(!hd.pixels.empty()){
+            if(lettered)control(hd,base,s.group,s.index);
+            if(navigation){
+                Surface surface(hd);
+                cairo_scale(surface.cr,scale,scale);
+                symbol(surface.cr,s.group,s.index);
+            }
+            auto &variant=variants[original];
+            glGenTextures(1,&variant);
+            glBindTexture(GL_TEXTURE_2D,variant);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,hd.w,hd.h,0,GL_BGRA,GL_UNSIGNED_BYTE,hd.pixels.data());
+            glBindTexture(GL_TEXTURE_2D,original);
+            if(trace)fprintf(stderr,"Classic HUD %d/%d %dx%d\n",s.group,s.index,hd.w,hd.h);
+        }
+    }
+    // Newly catalogued silhouettes and reflected banks were previously
+    // passed through untouched. Preserve that path when Classic is off.
+    if((s.group>=171&&s.group<=174)||
+       ((s.group==187||s.group==204)&&((s.index>=72&&s.index<=79)||(s.index>=88&&s.index<=95))))
+        return false;
     w=out.w;h=out.h;
     pixels.resize(w*h);
     std::transform(out.pixels.begin(),out.pixels.end(),pixels.begin(),rgba);
@@ -916,6 +961,7 @@ bool Artwork::Patch::matches(const std::vector<uint16_t> &frame,const PointerMas
     return n>8&&n>=hidden;
 }
 Artwork::~Artwork(){
+    for(auto &entry:variants)glDeleteTextures(1,&entry.second);
     if(texture)glDeleteTextures(1,&texture);
     for(auto &c:cursors)if(c.texture)glDeleteTextures(1,&c.texture);
 }

@@ -137,6 +137,11 @@ public:
     }
     int type(int group,int index)const{return file.at(record(group,index)+3);}
     Bytes resource(int group,int index,int type)const{return get(group,index,type);}
+    Image sprite(int group,int index)const{
+        auto ref=get(group,index,28);
+        require(ref.at(11)==group&&ref.at(15)==group);
+        return decode(group,ref);
+    }
     Bytes font(int index)const{return get(20,index,22);}
     Model load(Item item,Damage damage={})const{
         Model model;model.group=item.group;

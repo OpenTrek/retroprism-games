@@ -23,6 +23,7 @@ class Artwork {
     };
     std::unordered_map<std::string,Sprite> sprites;
     std::map<int,catalog::Image> images;
+    std::unordered_map<unsigned,unsigned> variants;
     std::vector<Patch> patches;
     std::vector<size_t> visible;
     std::vector<uint16_t> sky,readout;
@@ -44,10 +45,13 @@ public:
     Artwork &operator=(const Artwork&)=delete;
     ~Artwork();
     void prepare(const catalog::Archive &archive);
-    bool upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &w,int &h)const;
+    bool upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &w,int &h,unsigned original=0);
+    void invalidate(unsigned original);
+    unsigned classicTexture(unsigned original)const;
     void menu(std::vector<uint16_t> &frame,int w,int h);
     bool drawCursor(retro::gl::Canvas &canvas);
     unsigned overlay()const{return active?texture:0;}
 };
+catalog::Image traceTrim(const catalog::Image &image);
 catalog::Image enlargeIcon(const catalog::Image &image,bool lettering=false);
 }

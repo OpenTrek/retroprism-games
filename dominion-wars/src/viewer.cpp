@@ -1,5 +1,6 @@
 #include "catalog.hpp"
 #include "damage.hpp"
+#include "effects-preview.hpp"
 #include "impacts.hpp"
 #include "planet-mesh.hpp"
 #include "material.hpp"
@@ -259,8 +260,10 @@ struct Viewer {
         else{lightPage=!lightPage;hullPage=false;}
     }
     bool hdShip()const{return fleet&&hd::ship(slot);}
+    bool forwardZ()const{return fleet&&(item().group==32||item().group==34);}
     void bowView(){
-        yaw=3.58f;pitch=.5f;zoom=1;panX=panY=0;dirty=true;
+        yaw=forwardZ()?.44f:3.58f;
+        pitch=.5f;zoom=1;panX=panY=0;dirty=true;
     }
     bool animateShip()const{
         if(showingDamage())return !wire&&damageView.active()&&
@@ -643,6 +646,107 @@ struct Viewer {
         t.box(x+8,y+54,228,40,0x183752);
         t.text(x+21,y+80,all?"T    Apagar todos":"T    Activar todos",15,white,true);
     }
+    std::unique_ptr<preview::Effects> effects;
+    bool fxPage=false,shield=false,dominion=false,paused=false,dragFX=false;
+    enum Comparison {Both,Enhanced,Original} comparison=Both;
+    int seam=cx;
+    float elapsed=0,lastTime=0,hitX=.14f,hitY=.35f;
+    void showEffects(bool shields){
+        fxPage=true;
+        shield=shields;
+        sliding=rotating=aiming=dragFX=false;
+        paused=false;
+        elapsed=0;
+        lastTime=seconds;
+        dirty=true;
+    }
+    void fxKey(int k){
+        if(k==SDLK_b||k==SDLK_ESCAPE||k==SDLK_TAB)fxPage=false;
+        if(k==SDLK_1||k==SDLK_2)showEffects(k==SDLK_2);
+        if(k==SDLK_UP||k==SDLK_DOWN)showEffects(!shield);
+        if(k==SDLK_a)comparison=comparison==Both?Enhanced:Both;
+        if(k==SDLK_o)comparison=comparison==Original?Both:Original;
+        if(k==SDLK_SPACE){paused=!paused;lastTime=seconds;}
+        if(k==SDLK_RETURN||k==SDLK_KP_ENTER){elapsed=0;paused=false;lastTime=seconds;}
+        if(k==SDLK_f&&shield){dominion=!dominion;elapsed=.25f;}
+        if(k==SDLK_r){seam=cx;comparison=Both;hitX=.14f;hitY=.35f;elapsed=0;}
+        dragFX=false;
+        dirty=true;
+    }
+    void effectsClick(int x,int y){
+        if(x<left){
+            if(y>=102&&y<142){
+                if(x>=230)fxKey(SDLK_b);
+                else{fxPage=false;select(x>=148,0);}
+            }else if(y>=165&&y<255)showEffects(y>=210);
+            else if(shield&&y>=300&&y<342)fxKey(SDLK_f);
+            else if(y>=807&&y<849)fxKey(SDLK_b);
+        }else if(y>=801&&y<843){
+            int button=(x-left-24)/275;
+            if(x>=left+24&&button<4&&(x-left-24)%275<263)fxKey(std::array<int,4>{SDLK_o,SDLK_a,SDLK_SPACE,SDLK_RETURN}[button]);
+        }else if(y>=top&&y<bottom){
+            if(comparison==Both&&std::abs(x-seam)<16)dragFX=true;
+            else if(shield){
+                float a=(x-cx)/((W-left)*.364f),b=(cy-y)/((bottom-top)*.32f);
+                if(a*a+b*b<=1.f){
+                    hitX=a;hitY=b;
+                    fxKey(SDLK_RETURN);
+                }
+            }
+        }
+    }
+    void effectsPanelUI(){
+        auto &t=ui;
+        t.text(24,187,"01",13,shield?muted:gold,true);
+        t.text(24,232,"02",13,shield?gold:muted,true);
+        for(int i=0;i<2;++i){
+            int y=165+i*45;
+            t.box(53,y,224,40,i==shield?0x193348:slate);
+            if(i==shield)t.box(53,y,3,40,gold);
+            t.text(66,y+26,i?"Impacto de escudo":"Badlands",16,i==shield?white:muted,true);
+        }
+        t.text(24,286,"EFECTOS   /   SOLO VISOR",13,cyan,true);
+        if(shield){
+            t.box(18,300,260,42,slate);
+            t.text(30,327,dominion?"F    Escudo del Dominio":"F    Escudo de la Federación",15,white,true);
+            t.text(24,381,"Hacé clic sobre el escudo",15,white);
+            t.text(24,405,"para mover el impacto.",15,white);
+            t.text(24,454,"A    Secuencia original",15,gold,true);
+            t.text(24,480,"B    Onda y halo de energía",15,cyan,true);
+        }else{
+            t.text(24,327,"A    Capas del juego",15,gold,true);
+            t.text(24,353,"B    Tormenta de plasma",15,cyan,true);
+            t.text(24,395,"Vórtices, filamentos y luz",15,white);
+            t.text(24,420,"entre dos capas de nubes.",15,white);
+        }
+        t.text(24,695,"Arrastrá el separador",15,white);
+        t.text(24,720,"para comparar la escena.",15,white);
+        t.text(24,767,"R    Restablecer",15,muted,true);
+        t.box(18,807,260,42,slate);
+        t.text(34,834,"B    Volver al modelo",15,cyan,true);
+        if(comparison==Both){
+            t.box(seam,top,1,bottom-top,white,.75);
+            t.box(seam-15,cy-18,31,36,0x183752);
+            t.text(seam-11,cy+6,"‹  ›",16,cyan,true);
+        }
+        if(comparison!=Enhanced){
+            t.box(left+24,top+22,158,38,ink,.88);
+            t.text(left+40,top+47,shield?"A    Original":"A    Capas base",16,gold,true);
+        }
+        if(comparison!=Original){
+            t.box(W-204,top+22,180,38,ink,.88);
+            t.text(W-188,top+47,shield?"B    Escudo HD":"B    Plasma HD",16,cyan,true);
+        }
+        const char *buttons[]={shield?"O    Original":"O    Capas base",comparison==Both?"A    Ver mejora":"A    Comparar",
+                               paused?"Espacio    Reanudar":"Espacio    Pausar",shield?"Enter    Disparar":"Enter    Reiniciar"};
+        for(int i=0;i<4;i++){
+            int x=left+24+275*i;
+            bool on=(!i&&comparison==Original)||(i==1&&comparison==Enhanced)||(i==2&&paused);
+            t.box(x,801,263,42,on?cyan:slate);
+            t.text(x+16,828,buttons[i],15,on?ink:white,true);
+        }
+        t.text(left+25,877,shield?"Sabre     /     BOLT 145     ·     11 cuadros por facción":"Badlands     /     BOLT 141     ·     4 texturas originales",15,muted,true);
+    }
     void panel(){
         auto &t=ui;
         cairo_set_operator(t.cr,CAIRO_OPERATOR_CLEAR);cairo_paint(t.cr);
@@ -652,11 +756,18 @@ struct Viewer {
         t.text(25,40,"RETROPRISM",23,white,true);t.text(26,61,"VISOR DE MODELOS",12,cyan,true);
         t.text(left+30,48,"Dominion Wars",23,white,true);
         t.text(W-246,45,"USA 1.01    /    OpenGL "+std::to_string(version/10)+"."+std::to_string(version%10),15,muted,true);
-        for(int k=0;k<2;++k){
-            int x=18+130*k;
-            t.box(x,102,129,40,k==fleet?0x1a3949:slate);
-            t.text(x+19,128,k?"Flota":"Planetas",16,k==fleet?cyan:muted,true);
-            if(k==fleet)t.box(x,140,129,2,cyan);
+        const char *tabs[]={"Planetas","Flota","FX"};
+        for(int k=0;k<3;++k){
+            int x=k==0?18:k==1?148:230,w=k==0?129:k==1?81:48;
+            bool active=k==(fxPage?2:int(fleet));
+            t.box(x,102,w,40,active?0x1a3949:slate);
+            t.text(x+(k==0?19:12),128,tabs[k],16,active?cyan:muted,true);
+            if(active)t.box(x,140,w,2,cyan);
+        }
+        if(fxPage){
+            effectsPanelUI();
+            t.upload();dirty=false;
+            return;
         }
         for(int i=0;i<count();++i){
             int y=159+(fleet?37:39)*i;
@@ -783,11 +894,14 @@ struct Viewer {
     int sy(int y)const{return y*height/H;}
     void object(Canvas &canvas,const Object &obj,bool atmosphere){
         float a=cos(yaw),b=sin(yaw),c=cos(pitch),d=sin(pitch);
+        const bool reverseX=forwardZ();
         auto turn=[&](float x,float y,float z){
-            // The planet meshes use -Y as north, while ships use Z as up.
+            // Defiant and Akira use +Y up and +Z forward. Preserve port and
+            // starboard on both sides of the split, including damage picking.
             if(!fleet){float north=-y;y=z;z=north;}
-            else if(item().group==32||item().group==34||item().group==64){
+            else if(reverseX||item().group==64){
                 float up=y;y=-z;z=up;
+                if(reverseX)x=-x;
             }
             float depth=b*x+a*y;
             return std::array<float,3>{a*x-b*y,c*z+d*depth,d*z-c*depth};
@@ -895,17 +1009,32 @@ struct Viewer {
         glDisable(GL_SCISSOR_TEST);glDepthMask(GL_TRUE);
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         bg.draw(canvas);
+        if(fxPage){
+            if(!effects)effects=std::make_unique<preview::Effects>(canvas.context(),archive);
+            if(!paused)elapsed+=std::max(0.f,seconds-lastTime);
+            lastTime=seconds;
+            glViewport(sx(left),height-sy(bottom),width-sx(left),sy(bottom)-sy(top));
+            float dividerFX=comparison==Original?1.f:comparison==Enhanced?0.f:float(seam-left)/(W-left);
+            effects->draw(canvas,shield,dominion,elapsed,dividerFX,hitX,hitY);
+            glViewport(0,0,width,height);
+        }else{
+            drawModel(canvas);
+        }
+        if(dirty)panel();
+        ui.draw(canvas);
+        if(glGetError())throw std::runtime_error("Viewer OpenGL error");
+    }
+    void drawModel(Canvas &canvas){
         glEnable(GL_SCISSOR_TEST);
         if(wire&&!originalOnly)glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
         object(canvas,showingDamage()?damageView.ship:subject,false);
         if(!fleet&&!index&&(originalOnly||clouds||split)&&(!wire||originalOnly))object(canvas,cloud,true);
         glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
         glDisable(GL_SCISSOR_TEST);
-        if(dirty)panel();
-        ui.draw(canvas);
-        if(glGetError())throw std::runtime_error("Viewer OpenGL error");
     }
     void click(int x,int y){
+        if(fxPage){effectsClick(x,y);return;}
+        if(x>=230&&x<278&&y>=102&&y<142){showEffects(false);return;}
         aiming=false;
         message.clear();
         if((x>=18&&x<278&&y>=710&&y<746)||(originalOnly&&x>=left+815&&y>=801&&y<843)){
@@ -973,12 +1102,27 @@ struct Viewer {
     }
     bool handle(SDL_Event e){
         if(e.type==SDL_QUIT)return false;
+        if(fxPage){
+            if(e.type==SDL_KEYDOWN&&!e.key.repeat){
+                if(e.key.keysym.sym==SDLK_F12)return false;
+                fxKey(e.key.keysym.sym);
+            }
+            if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT)
+                effectsClick(e.button.x*W/width,e.button.y*H/height);
+            if(e.type==SDL_MOUSEBUTTONUP)dragFX=false;
+            if(e.type==SDL_MOUSEMOTION&&dragFX){
+                seam=std::clamp(e.motion.x*W/width,left+60,W-60);
+                dirty=true;
+            }
+            return true;
+        }
         if(e.type==SDL_KEYDOWN){
             int k=e.key.keysym.sym;
             if(e.key.repeat&&k!=SDLK_MINUS&&k!=SDLK_PLUS&&k!=SDLK_EQUALS&&
                k!=SDLK_KP_MINUS&&k!=SDLK_KP_PLUS&&k!=SDLK_UP&&k!=SDLK_DOWN&&
                k!=SDLK_LEFT&&k!=SDLK_RIGHT)return true;
             message.clear();
+            if(k==SDLK_b){showEffects(false);return true;}
             if(k==SDLK_o){originalOnly=!originalOnly;dirty=true;return true;}
             if(originalOnly&&(k==SDLK_g||k==SDLK_d)){apply(k==SDLK_d);return true;}
             if(originalOnly&&k!=SDLK_ESCAPE&&k!=SDLK_F12&&k!=SDLK_r&&k!=SDLK_l&&
@@ -1050,10 +1194,66 @@ void capture(Context &ctx,const std::string &path){
     cairo_surface_destroy(surface);
     if(status!=CAIRO_STATUS_SUCCESS)throw std::runtime_error(cairo_status_to_string(status));
 }
-void run(SDL_Window *win,const char *test){
+void run(SDL_Window *win,const char *test,const char *scene){
     Context ctx(win,getenv("DW_GL33")?33:46);
     Canvas canvas(ctx,Canvas::Mode::Viewer);
     Viewer view(ctx.version,test!=nullptr);
+    if(scene){
+        view.showEffects(!strcmp(scene,"--shields"));
+        if(!strcmp(scene,"--check-fx")){
+            auto readStage=[&]{
+                view.draw(canvas);
+                std::vector<unsigned> pixels(W*H);
+                ctx.readBGRA(reinterpret_cast<unsigned char*>(pixels.data()),W,H);
+                return pixels;
+            };
+            auto frame=[&](const char *label){
+                auto pixels=readStage();
+                capture(ctx,std::string(test)+label+".png");
+                return pixels;
+            };
+            auto compare=[&](const auto &both,const auto &a,const auto &b){
+                int changes=0;
+                // Exclude labels and the movable separator from the readback.
+                for(int y=H-bottom+8;y<H-top-80;y+=2)for(int x=left+8;x<W-8;x+=2){
+                    if(std::abs(x-cx)<20)continue;
+                    int i=y*W+x;
+                    require(both[i]==(x<cx?a[i]:b[i]));
+                    changes+=a[i]!=b[i];
+                }
+                require(changes>1000);
+            };
+            view.seconds=.65f;
+            auto storm=frame("-badlands");
+            view.fxKey(SDLK_SPACE);
+            view.seconds=1.1f;
+            auto still=readStage();
+            require(view.elapsed==.65f&&still[(H-cy)*W+1050]==storm[(H-cy)*W+1050]);
+            view.fxKey(SDLK_a);auto plasma=frame("-plasma");
+            view.fxKey(SDLK_o);compare(storm,frame("-clouds"),plasma);
+            view.fxKey(SDLK_r);
+            view.fxKey(SDLK_SPACE);view.seconds+=.5f;
+            auto moving=readStage();
+            int changed=0;
+            for(int y=160;y<700;y+=8)for(int x=cx+32;x<W-32;x+=8)
+                changed+=moving[y*W+x]!=still[y*W+x];
+            require(changed>1000);
+            view.fxKey(SDLK_r);view.click(102,226);
+            require(view.shield&&!view.paused);
+            view.seconds+=.27f;auto strike=frame("-shield");
+            view.fxKey(SDLK_a);auto wave=frame("-wave");
+            view.fxKey(SDLK_o);compare(strike,frame("-shield-original"),wave);
+            view.fxKey(SDLK_f);
+            view.click(720,350);
+            require(view.dominion&&view.elapsed==0&&view.hitX<0);
+            view.comparison=Viewer::Enhanced;
+            view.seconds+=.19f;frame("-dominion");
+            view.fxKey(SDLK_b);require(!view.fxPage);
+            view.draw(canvas);
+            fprintf(stderr,"OpenGL %d: effect comparisons passed\n",ctx.version);
+            return;
+        }
+    }
     if(test){
         for(auto &pack:view.library.pack)pack.mask=0;
         view.originalOnly=view.profiles.moon.original=view.profiles.earth.original=false;
@@ -1387,6 +1587,11 @@ void run(SDL_Window *win,const char *test){
         for(int number:{1,2,13,14}){
             view.select(true,number);view.split=false;view.pitch=.8f;
             require(view.hdShip()&&view.hasPack());
+            if(number==1||number==2){
+                key(SDLK_v);
+                require(std::cos(view.yaw)>0);
+                view.reset();view.pitch=.8f;
+            }
             auto &material=view.library.pack[view.slot];
             material.mask=0;
             require(view.lighting.preview==sabre::Settings{}&&view.body.preview==hull::Settings{});
@@ -1525,10 +1730,14 @@ void run(SDL_Window *win,const char *test){
             view.draw(canvas);
             SDL_GL_SwapWindow(win);
         }
-        if(view.animateShip()||(!view.originalOnly&&!view.fleet&&((view.orbitSettings().mask&(4|16|64|256))||(view.fx&planet::Clouds)||(view.slot==hd::Earth&&(view.library.pack[view.slot].mask&8))))){
+        bool animatePlanet=!view.originalOnly&&!view.fleet&&
+            ((view.orbitSettings().mask&(4|16|64|256))||(view.fx&planet::Clouds)||
+             (view.slot==hd::Earth&&(view.library.pack[view.slot].mask&8)));
+        if(view.fxPage?!view.paused:(view.animateShip()||animatePlanet)){
             if(!SDL_WaitEventTimeout(&event,25))continue;
         }else if(!SDL_WaitEvent(&event))break;
         do{
+            view.seconds=SDL_GetTicks()*.001f;
             if(!view.handle(event))return;
         }while(SDL_PollEvent(&event));
     }
@@ -1545,7 +1754,9 @@ int main(int argc,char **argv){
     }
     if(argc==2&&!strcmp(argv[1],"--bake-materials"))return 0;
     if(SDL_Init(SDL_INIT_VIDEO))return 1;
-    const char *test=argc==3&&!strcmp(argv[1],"--check")?argv[2]:nullptr;
+    const char *scene=((argc==2&&(!strcmp(argv[1],"--badlands")||!strcmp(argv[1],"--shields")))||
+                       (argc==3&&!strcmp(argv[1],"--check-fx")))?argv[1]:nullptr;
+    const char *test=argc==3&&(!strcmp(argv[1],"--check")||scene)?argv[2]:nullptr;
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
     auto win=SDL_CreateWindow("RetroPrism | Dominion Wars | Visor 3D",SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|(test?SDL_WINDOW_HIDDEN:0));
@@ -1553,7 +1764,7 @@ int main(int argc,char **argv){
     try{
         if(!win)throw std::runtime_error(SDL_GetError());
         SDL_SetWindowMinimumSize(win,960,600);
-        run(win,test);
+        run(win,test,scene);
     }catch(const std::exception &e){
         fprintf(stderr,"Model viewer: %s\n",e.what());
         status=1;

@@ -223,6 +223,7 @@ bool Pack::load(int slot){
             auto custom=fs::path(root)/dir;
             if(fs::exists(custom))dir=custom;
         }
+        painted=slot>=Defiant&&slot<=AkiraA&&dir==fs::path("materials")/names[slot];
         boost::property_tree::ptree manifest;
         boost::property_tree::read_json((dir/"material.json").string(),manifest);
         int n=manifest.get<int>("size");

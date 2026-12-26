@@ -26,7 +26,7 @@ The following commands run directly from `games/dominion-wars/`. Choose one per 
 
 To enable all available HD effects for one session, run `./launch.sh --game dominion-wars --hd-all` from the repository root. Use `DW_STATS=full` before the command for telemetry. The launcher builds missing material packs without opening the viewer. The first run can take longer.
 
-This preset enables the HD HUD, combat damage, all 16 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. Sabre, Defiant, Akira, Hideki and the Federation freighter also get all hull and lighting effects at their configured strengths and subdivision levels. Other models keep their original assets with the applicable global effects.
+This preset enables the HD HUD, combat damage, all 17 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. Sabre, Defiant, Akira, Hideki and the Federation freighter also get all hull and lighting effects at their configured strengths and subdivision levels. Other models keep their original assets with the applicable global effects.
 
 The preset leaves saved profiles untouched. F1 changes during this session are temporary. Launch without `--hd-all` to use your saved settings again.
 
@@ -45,6 +45,10 @@ The Sabre test (`./launch.sh --sabre` or `./test-sabre.sh`) applies a yellow 102
 ## HD interface and text
 
 The OpenGL game renderer enables the HD interface by default. Start with `DW_HUD_HD=0 ./launch.sh` for the original nearest-neighbor presentation. The switch applies at startup and leaves the F1 settings, pointer coordinates and saved model presets unchanged.
+
+**HUD HD Classic** is an optional reconstruction of the combat console. Open **F1**, press **←** from the first page to reach **Interfaz**, and use **Enter** to compare it with the standard HD interface during play. The setting is saved as `hud-hd-classic`. The `--hd-all` preset enables it for that session. `DW_HUD_HD=0` hides the interface page without clearing its saved choice.
+
+The renderer rebuilds the fleet strip, preview frame, crew and weapon banks, radar bezel, contacts, command wheel and shield segments from local artwork and Cairo paths. The game still drives the grid, shield levels, weapon charge, portraits, preview camera and button states. Both skins retain their original colors and hit regions. The renderer traces the painted contours of pieces without dedicated paths and keeps unknown sprites and private PNG overrides. All elements use the centered classic layout.
 
 RetroPrism matches the game's rendered text against complete bitmap glyphs in group 20 of the local USA archive. It reconstructs the condensed letters and digits with paths fitted to each strike, including the rounded A in the 12-pixel face. The smaller plotter faces use the original stroke connections. The renderer keeps the game's ink boxes, positions, colors and line breaks. The contours are reconstructions from bitmaps. The game does not supply vector outlines for these strikes.
 
@@ -76,6 +80,7 @@ The catalog includes 14 planets and moons, 14 ships (including Hideki and the Fe
 | --- | --- |
 | Click a row or use arrows | Select a model |
 | Tab | Switch between planets and the fleet |
+| B or FX | Open the [effects viewer](#effects-viewer) |
 | O | Show the original archive model at full width or return to the preview |
 | X | Open or close [fleet damage](#fleet-damage) |
 | J | Configure [Sabre hull geometry and indirect lighting](#sabre-hull) |
@@ -103,6 +108,15 @@ For a quick comparison, select Earth, press T with all effects off, then rotate 
 The global effects panel has one preset for all catalog planets and moons. Previewing changes leaves the saved preset untouched. Older filter-only files remain valid. G and D write only `.local/dominion-wars-usa/planet-filter.conf`. The override follows original texture hashes even when a PNG replaces the image. It takes priority over F1 bilinear filtering for matching world draws. Fleet sampling filters are preview only. Each HD ship has a separate material preset. Other F1 effects remain independent.
 
 To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display available. The hidden window tests each available HD channel and the optional 4K and 1080p variants. Each ship selection starts with default hull and lighting previews during the check. The check cannot save profiles. It exercises selection, rotation, zoom, wireframe, lighting and filter comparisons. It checks each effect separately, verifies cloud motion and compares the original half and the fleet before and after toggling effects. It renders every model and writes PNG previews with the supplied prefix. Use an absolute prefix in an existing directory.
+
+### Effects viewer
+
+Use the **FX** tab or **B**. To start on a particular scene, run `./viewer.sh --badlands` or `./viewer.sh --shields` from the repository root. Both comparisons work with `DW_GL33=1` and leave gameplay and saved settings unchanged.
+
+- **1 · Badlands** compares a preview composed from the four local BOLT group 141 textures with animated plasma columns, turbulent cloud layers and horizon light. Both sides use the same preview camera. The base scene illustrates the original layers without replaying the mission camera.
+- **2 · Shield impact** plays the 11 local group 145 frames over the Sabre. The enhanced side adds a curved energy wave, a flash and a fading rim. Click inside the projected shield to move the strike. **F** switches between Federation and Dominion effects.
+
+Drag the divider to compare both sides at the same instant. **A** toggles the full enhancement, **O** shows the base effect, **Space** pauses, **Enter** repeats the animation and **R** resets the split and strike location. **B** or **Esc** returns to the current model. The mission uses the same shader code. Use **F1 → page 2** in the game to enable each effect independently.
 
 ### Combat damage
 
@@ -193,6 +207,8 @@ The first viewer run builds local 2048 × 2048 packs from your archive. You can 
 
 To customize a pack, copy its directory to `games/dominion-wars/mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth uses the metallic channel as its ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
 
+For the bundled Defiant and Akira materials, the renderer derives the light masks from the original UV sheets on load. It limits window emission to narrow, high-contrast rows and softens reflections on painted panels. Existing local packs work without rebaking. Custom material packs under `DW_MODS` keep their own emission maps.
+
 Optional 4096 × 4096 color maps live outside the checkout. Set `DW_MATERIALS_4K` to a directory containing `<model>/diffuse-4k.png` for any pack directory. The default directory is `../retroprism-materials/dominion-wars` relative to the repository root. The other six maps stay at the pack resolution. Defiant, Akira, Hideki and the freighter can also generate a 4096 × 4096 color texture in memory from a 2048 × 2048 pack, with brushed surface detail. This procedural enlargement uses the original layout. External 4K files take priority. Invalid external maps fall back to the HD color map. Avoid committing any texture generated from the original game.
 
 Badland Moon appears in the first mission. K also selects the optional grayscale `badland-moon/clouds-4k.png` at 4096 × 4096. U uses its 2048 × 2048 counterpart as well. C controls the separate cloud layer and G saves its visibility from the HD or global effects panel. Without the optional map the original clouds remain available. The animated F3 clouds on the planet effects panel are independent. F7 on the material panel adds a procedural amber glow to some dark basins. Disable it for a cooler surface.
@@ -249,9 +265,9 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 | --- | --- |
 | F1 | Open or close the graphics menu. The simulation keeps running. |
 | ↑ / ↓ | Select a module. |
-| ← / → | Switch between the two pages. |
+| ← / → | Switch between the two graphics pages and the interface page. |
 | Enter | Toggle the selected module. |
-| T | Enable all 16 modules. If all are enabled, turn them off. |
+| T | Enable all 17 modules. If all are enabled, turn them off. |
 | P | Preview an impact when dynamic lighting, shields or particles are enabled. Press P again or close the menu to stop. |
 | Esc | Close the graphics menu. |
 | F2 | Toggle the full telemetry panel. |
@@ -260,9 +276,13 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 
 ### Graphics
 
-Enable **Nebulosa volumétrica** in the **F1** menu to enhance the Badlands. The shader follows the cloud, core and wisp UVs from archive group 141. It filters magnified gas textures and adds moving filaments with depth-dependent absorption. The original mission controls the parallax and opacity. The general sky effect remains available for scenes without these gas layers.
+Open **F1**, press **→** for page 2 and use **↑ / ↓** and **Enter** to toggle each module. The existing `nebula` and `shields` keys keep their saved values. Both effects work with `DW_GL33=1` and are included in `--hd-all`.
 
-Both OpenGL 3.3 and 4.6 support all 16 modules. The first launch starts with all modules off. Enter and T immediately save your selection for this game, including modules waiting for an event. Both renderers and the Sabre texture test share the same settings. The menu shows **Guardado** after a successful write or **Sin guardar** if the changes only apply to this session.
+- **Badlands HD** draws a turbulent horizon and animated plasma columns when the renderer recognizes the original group 141 core. The projected core drives the background offset. The game still draws the foreground clouds and wisps. Other skies retain the general nebula effect.
+- **Impactos de escudo HD** uses the game's group 145 shield frames to select the faction color and time the wave. The renderer reconstructs the projected shield from its UV axes and subdivides the original 256 triangles into 4,096. The wave starts in the upper forward part of the shield because the draw command supplies no exact contact point. Unrecognized meshes, replacement textures and HUD portraits keep their normal rendering.
+- Press **P** with shields enabled to preview a repeating impact on the largest visible tagged ship. With no ship in view, the preview uses the center of the world view. Press **P** again or close F1 to stop. This preview leaves the simulation and hull damage unchanged.
+
+Both OpenGL 3.3 and 4.6 support all 17 modules. The first launch starts with all modules off. Enter and T immediately save your selection for this game, including modules waiting for an event. Both renderers and the Sabre texture test share the same settings. The menu shows **Guardado** after a successful write or **Sin guardar** if the changes only apply to this session.
 
 The profile stores one switch per line in `$XDG_CONFIG_HOME/retroprism/dominion-wars/modules.conf`, falling back to `~/.config/retroprism/dominion-wars/modules.conf`. To reset all modules, close the game and remove that file. The impact preview and telemetry modes remain temporary. `DW_DETAIL=1` enables texture detail on top of the saved selection. It only becomes part of the file if you change a module.
 
@@ -270,9 +290,11 @@ The menu distinguishes a disabled module, a module waiting for compatible geomet
 
 **Page 1** offers texture detail, bilinear filtering, fill light, contrast, saturation, GGX metal, normal mapping and FXAA. The first seven affect depth-tested triangles in the main view, excluding additive passes. The shader reconstructs face normals in screen space and derives surface relief from texture brightness. FXAA smooths edges before HUD composition.
 
-**Page 2** offers contrast-adaptive sharpening (CAS), selective bloom, HDR tone mapping, dynamic lighting, screen-space ambient occlusion (SSAO), volumetric nebulae, shields and GPU particles. The renderer processes an RGBA16F scene and produces SDR output. Bloom and dynamic lighting use additive draws. The nebula shader integrates procedural gas density in the distance.
+**Page 2** offers contrast-adaptive sharpening (CAS), selective bloom, HDR tone mapping, dynamic lighting, screen-space ambient occlusion (SSAO), Badlands HD, shield impacts and GPU particles. The renderer processes an RGBA16F scene and produces SDR output. Bloom and dynamic lighting use additive draws. The nebula shader integrates procedural gas density in the distance.
 
-For transient shield waves and sparks the adapter estimates impacts when additive flashes overlap solid triangles at similar depths. It can miss hits or trigger false positives. Shield waves and sparks last one second in screen space. The P preview simulates impacts at the center of the screen without changing the game state.
+Sparks and local flashes still use an estimate based on additive sprites overlapping solid triangles at similar depths. Shield rendering runs independently of the hull damage setting and uses the original game animation when the F1 module is off.
+
+**Page 3** offers [HUD HD Classic](#hd-interface-and-text) while the HD interface is enabled. It shows as applied when a reconstructed mission sprite is actually drawn.
 
 ### Telemetry and launch options
 
