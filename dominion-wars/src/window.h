@@ -1,0 +1,105 @@
+#include "bridge.h"
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+static Display *disp;
+static Window win;
+static Atom closeAtom;
+static XImage *ximage;
+static U frames;
+static U buttons;
+static U keymap[256];
+static void openWindow(void){
+    if(headless||disp||gpu||initGPU())return;
+    disp=XOpenDisplay(NULL);
+    if(!disp){LOG("No se puede abrir la pantalla X11\n");exit(2);}
+    int screen=DefaultScreen(disp);
+    win=XCreateSimpleWindow(disp,RootWindow(disp,screen),0,0,800,600,0,0,0);
+    XStoreName(disp,win,"Star Trek: Deep Space Nine - Dominion Wars | RetroPrism CPU");
+    XSizeHints hints={.flags=PMinSize|PMaxSize,.min_width=800,.min_height=600,.max_width=800,.max_height=600};
+    XSetWMNormalHints(disp,win,&hints);
+    closeAtom=XInternAtom(disp,"WM_DELETE_WINDOW",False);
+    XSetWMProtocols(disp,win,&closeAtom,1);
+    XSelectInput(disp,win,KeyPressMask|KeyReleaseMask|ButtonPressMask|ButtonReleaseMask|PointerMotionMask|ExposureMask);
+    XMapWindow(disp,win);
+    ximage=XCreateImage(disp,DefaultVisual(disp,screen),DefaultDepth(disp,screen),ZPixmap,0,calloc(800*600,4),800,600,32,0);
+    if(!ximage||ximage->bits_per_pixel!=32)exit(2);
+    XFlush(disp);
+}
+static void display(W *src){
+    if(!disp)return;
+    U *dst=(U*)ximage->data;
+    for(int i=0;i<800*600;i++){U p=src[i];dst[i]=((p&0xf800)<<8)|((p&0x7e0)<<5)|((p&31)<<3);}
+    XPutImage(disp,win,DefaultGC(disp,DefaultScreen(disp)),ximage,0,0,0,0,800,600);
+    XFlush(disp);
+}
+static U virtualKey(KeySym k){
+    if(k>='a'&&k<='z')return k-32;
+    if(k<128)return k;
+    if(k>=XK_F1&&k<=XK_F12)return 112+k-XK_F1;
+    switch(k){
+    case XK_Escape:return 27;case XK_Return:return 13;case XK_Tab:return 9;
+    case XK_BackSpace:return 8;case XK_Delete:return 46;
+    case XK_Shift_L:case XK_Shift_R:return 16;
+    case XK_Control_L:case XK_Control_R:return 17;
+    case XK_Alt_L:case XK_Alt_R:return 18;
+    case XK_Left:return 37;case XK_Up:return 38;case XK_Right:return 39;case XK_Down:return 40;
+    default:return 0;}
+}
+static U pollmsg(U *m,U remove){
+    static int start;
+    U type=0,key=0,xy=0;
+    if(quit){quit=0;type=18;}
+    else if(!start && wndproc){start=1;type=28;key=1;}
+    else if(gpu&&nextEvent<eventCount){
+        Input e=events[nextEvent++];
+        if(e.type==18 || (e.type==256 && e.key==123))exit(0);
+        type=e.type;
+        if(type==256||type==257){
+            key=e.key&255;keymap[key]=type==256?0x8000:0;
+            xy=1|((U)e.x<<16)|(type==257?0xc0000000u:0);
+        }else{
+            if(type==513||type==516)buttons|=e.key;
+            if(type==514||type==517)buttons&=~e.key;
+            if(e.key)keymap[e.key]=(buttons&e.key)?0x8000:0;
+            key=buttons;
+            xy=(W)e.x|((U)e.y<<16);
+        }
+    }
+    else if(disp)while(XPending(disp)){
+        XEvent ev;XNextEvent(disp,&ev);
+        if(ev.type==ClientMessage && (Atom)ev.xclient.data.l[0]==closeAtom)exit(0);
+        if(ev.type==KeyPress||ev.type==KeyRelease){
+            key=virtualKey(XLookupKeysym(&ev.xkey,0));
+            if(key==123)exit(0);
+            type=ev.type==KeyPress?256:257;keymap[key]=type==256?0x8000:0;
+            xy=1|((ev.xkey.keycode-8)<<16)|(type==257?0xc0000000u:0);break;
+        }
+        if(ev.type==MotionNotify||ev.type==ButtonPress||ev.type==ButtonRelease){
+            int x=ev.xmotion.x,y=ev.xmotion.y;
+            xy=(x&65535)|((U)y<<16);type=512;
+            if(ev.type!=MotionNotify){
+                int right=ev.xbutton.button==3;
+                U bit=right?2:1;
+                if(ev.xbutton.button!=1&&!right)continue;
+                type+=(ev.type==ButtonPress?1:2)+3*right;
+                if(ev.type==ButtonPress)buttons|=bit;else buttons&=~bit;
+                keymap[bit]=(buttons&bit)?0x8000:0;
+            }
+            key=buttons;break;
+        }
+    }
+    if(!type)return 0;
+    // El juego recentra el puntero. Compensar los desplazamientos pendientes
+    // sin mover el puntero físico de X11.
+    if(type>=512 && type<=518){
+        int oldx=*(short*)0x5ed71c+*(short*)0xaaf662;
+        int oldy=*(short*)0x5ed71e + *(short*)0xaaf660;
+        int x=(short)xy,y=(short)(xy>>16);
+        xy=(W)(400+x-oldx)|((U)(W)(300+y-oldy)<<16);
+
+    }
+    if(trace)LOG("Evento %u %x %x %x\n",frames,type,key,xy);
+    m[0]=0x1001;m[1]=type;m[2]=key;m[3]=xy;m[4]=ticks();m[5]=xy&65535;m[6]=xy>>16;
+    return 1;
+}

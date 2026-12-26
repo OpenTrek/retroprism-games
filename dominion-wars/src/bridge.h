@@ -1,0 +1,58 @@
+#include "protocol.h"
+#include <sys/socket.h>
+#include <spawn.h>
+#include <errno.h>
+#include <sys/wait.h>
+static FILE *gpu;
+static int channel;
+static Input events[128];
+static U nextEvent,eventCount;
+static int receive(void *data,size_t n){
+    return recv(channel,data,n,MSG_WAITALL)==(ssize_t)n;
+}
+static int initGPU(void){
+    if(getenv("DW_CPU"))return 0;
+    int fd[2];
+    if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,fd))return 0;
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_adddup2(&actions,fd[1],0);
+    posix_spawn_file_actions_addclosefrom_np(&actions,3);
+    char *args[]={"./renderer",NULL};
+    pid_t pid;
+    int err=posix_spawn(&pid,args[0],&actions,NULL,args,environ);
+    posix_spawn_file_actions_destroy(&actions);
+    close(fd[1]);
+    channel=fd[0];
+    int ready=0;
+    if(err||!receive(&ready,sizeof(ready))||ready!=1){
+        close(channel);
+        if(!err)waitpid(pid,NULL,0);
+        LOG("OpenGL no disponible. Usando CPU 800x600.\n");
+        return 0;
+    }
+    signal(SIGPIPE,SIG_IGN);
+    gpu=fdopen(channel,"w");
+    if(!gpu)exit(2);
+    static char buf[262144];
+    setvbuf(gpu,buf,_IOFBF,sizeof(buf));
+    return 1;
+}
+static int gpuScene(void){return gpu && V(0x4c99f8)==3;}
+static void sendPacket(Packet p){fwrite(&p,sizeof(p),1,gpu);}
+static void swapGPU(W *src){
+    int battle=gpuScene();
+    // Los glifos QUANTUM se escriben directamente en la superficie RGB565.
+    if(battle){
+        sendPacket((Packet){.op=UPLOAD,.id=1,.w=800,.h=600,.count=0});
+        fwrite(src,2,800*600,gpu);
+        memset(src,0,800*600*2);
+    }else{
+        sendPacket((Packet){.op=MENU,.w=800,.h=600});
+        fwrite(src,2,800*600,gpu);
+    }
+    sendPacket((Packet){.op=SWAP,.flags=battle});
+    nextEvent=0;
+    if(fflush(gpu)||!receive(&eventCount,4)||eventCount>128||
+       (eventCount&&!receive(events,sizeof(Input)*eventCount)))exit(3);
+}

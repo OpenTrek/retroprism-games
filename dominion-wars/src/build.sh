@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+src=$(cd "$(dirname "$0")" && pwd)
+cd "$1"
+mkdir -p build
+cd build
+python3 "$src/link.py" ../cab/App_Executables/ds9dw.exe "$src/arity"
+gcc -m32 -c retail.S -o retail.o
+gcc -m32 -std=gnu11 -O3 -msse2 -mfpmath=sse -fno-strict-aliasing -fno-omit-frame-pointer -mstackrealign -mincoming-stack-boundary=2 -fno-pie -Wall -I. -I"$src" -isystem /usr/include/x86_64-linux-gnu -c "$src/main.c" -o main.o
+ld -m elf_i386 -o ../play/dominion -dynamic-linker /lib/ld-linux.so.2 -z noexecstack \
+ --section-start=.dwtext=0x401000 --section-start=.dwconst=0x4b7000 --section-start=.dwstate=0x4ba000 --section-start=.dwzero=0x4e6000 --section-start=.dwres=0xab1000 \
+ main.o retail.o -L/lib/i386-linux-gnu -l:libgcc_s.so.1 -l:libc.so.6 -l:libm.so.6 -l:libX11.so.6
+gcc -std=gnu11 -O2 -Wall "$src/salida.c" -o ../play/salida -lSDL2
+cmake -S "$src/../../.." -B graphics -DCMAKE_BUILD_TYPE=Release
+cmake --build graphics --target renderer -j4
+install -m755 graphics/renderer ../play/renderer
