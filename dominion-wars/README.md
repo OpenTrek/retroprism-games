@@ -7,7 +7,7 @@ This profile supports **Star Trek: Deep Space Nine – Dominion Wars, USA 1.01**
 - Linux x86-64 with SSE2, i386 support and an X11 display. The OpenGL renderer uses a borderless 1920 × 1080 window.
 - Bash, Python 3, unshield, CMake 3.22+, GCC with i386 support, a C++17 compiler, binutils, glibc and X11 headers.
 - 32-bit libraries for libc, libm, libgcc and libX11.
-- pkg-config and 64-bit development packages for SDL2, OpenGL, Cairo, libpng and OpenSSL.
+- pkg-config and 64-bit development packages for SDL2, OpenGL, Cairo, libpng and OpenSSL. The material manifest reader uses Boost.PropertyTree headers (libboost-dev).
 - FFmpeg for Bink audio.
 
 The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. External models, video playback, game saves and networking are still pending. The full campaign has yet to be verified.
@@ -43,20 +43,117 @@ The catalog includes 14 planets and moons, 12 ships and Deep Space Nine. The vie
 | --- | --- |
 | Click a row or use arrows | Select a model |
 | Tab | Switch between planets and the fleet |
+| O | Show the original archive model at full width or return to the preview |
+| J | Configure [Sabre hull geometry and indirect lighting](#sabre-hull) |
+| I / V | Open [Sabre lighting](#sabre-lighting) / see the ship from the bow |
+| P | Open or close the [planet modules](#planet-modules) for Badland Moon and Earth |
 | Left drag, right drag, wheel | Rotate, pan and zoom |
 | R / W | Reset the camera / toggle wireframe |
-| C / L | Toggle Badland Moon clouds / switch lighting |
+| C / L | Toggle the original Badland Moon cloud layer on side B / switch preview lighting |
 | A | Switch between full and split views. Drag the divider to compare the same surface. |
 | 1 / 2 / 3 / 4 | Nearest, bilinear, trilinear or bicubic sampling |
-| G on the planets tab | Save the selected sampling mode for the catalog's planet textures and first mission cloud layer at the next game launch |
-| D on the planets tab | Restore the game's normal F1 filter selection |
+| F1 / F2 | Directional sunlight with a day/night transition / atmospheric scattering and halo |
+| F3 / F4 | Animated cloud density and shadows / water highlights on blue areas |
+| F5 / F6 | Displace vertices from texture brightness / add procedural surface detail |
+| F7 | Subdivide the mesh according to its projected size |
+| − / + | Rotate the sun by 15 degrees |
+| E / T | Collapse the effects panel / turn all seven effects on or off |
+| G on the planet effects panel | Save the current filter, seven switches, sun angle and original cloud visibility for the next game launch |
+| D on the planet effects panel | Clear the override, restore original clouds and return filter control to the game's F1 menu |
 | Esc / F12 | Exit |
 
-The initial comparison uses nearest sampling on the left and bicubic on the right. Bicubic reconstructs enlarged pixels from a 4 × 4 neighborhood, then blends into trilinear filtering at distance. Mipmaps are computed on the GPU from the original texture. The process smooths block edges without adding source detail. It leaves mesh silhouettes unchanged.
+Side A always uses the original geometry and nearest sampling. Side B starts with the saved preset or bicubic sampling with all seven effects off. Click a switch or press its function key to change side B. The panel shows the original and subdivided surface triangle counts when they differ. Bicubic reconstructs enlarged pixels from a 4 × 4 neighborhood, then blends into trilinear filtering at distance. Mipmaps are computed on the GPU from the original texture. The process smooths block edges without adding source detail. Displacement and subdivision can also change the silhouette.
 
-Previewing a filter leaves the game settings untouched. G and D write only `.local/dominion-wars-usa/planet-filter.conf`. The override follows original texture hashes even when a PNG replaces the image. It takes priority over F1 bilinear filtering for matching world draws. Fleet filters are preview only. Other F1 effects remain independent.
+For a quick comparison, select Earth, press T with all effects off, then rotate the sun. On Badland Moon, try C to hide the original clouds while F3 animates the new layer. L, camera position, wireframe and the divider are preview controls. Water and elevation are estimates derived from the texture. Already painted clouds and shadows remain part of the surface.
 
-To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display available. The hidden window exercises selection, rotation, zoom, wireframe, lighting and filter comparisons. It renders every model and writes PNG previews with the supplied prefix. Use an absolute prefix in an existing directory.
+The global effects panel has one preset for all catalog planets and moons. Previewing changes leaves the saved preset untouched. Older filter-only files remain valid. G and D write only `.local/dominion-wars-usa/planet-filter.conf`. The override follows original texture hashes even when a PNG replaces the image. It takes priority over F1 bilinear filtering for matching world draws. Fleet sampling filters are preview only. Sabre has a separate material preset. Other F1 effects remain independent.
+
+To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display available. The hidden window tests each available HD channel and optional 4K variant. It exercises selection, rotation, zoom, wireframe, lighting and filter comparisons. It checks each effect separately, verifies cloud motion and compares the original half and the fleet before and after toggling effects. It renders every model and writes PNG previews with the supplied prefix. Use an absolute prefix in an existing directory.
+
+### Planet modules
+
+In the viewer, select **Badland Moon** or **Tierra** and press **P**. Press P again to return to the previous panel. These switches start off. No HD pack or 4K texture is required. The ordinary Moon (group 103) is a separate catalog entry.
+
+| Key | Badland Moon | Earth |
+| --- | --- | --- |
+| F1 | Hapke regolith scattering | Cox–Munk ocean glint |
+| F2 | Warm dust scattering | Rayleigh, Mie and ozone |
+| F3 | Drifting volumetric dust | Volumetric clouds |
+| F4 | Local terrain shadows | Local terrain shadows |
+| F5 | Dust shadows | Cloud shadows |
+| F6 | Warm diffuse bounce | Cool diffuse bounce |
+| F7 | Simulated eclipse with penumbra | Simulated eclipse with penumbra |
+| F8 | Albedo-based exposure and AgX | Albedo-based exposure and AgX |
+| F9, 4.6 path | High dust from a compute volume | High cirrus from a compute volume |
+| F10, 4.6 path | Hardware tessellation and relief | Hardware tessellation and relief |
+
+Use **−/+** to move this world's sun in 15° steps. **T** toggles all available modules. **G** saves the current world's switches and sun for the next game launch. **D** resets this panel's available switches and angle. The viewer and game read `orbit-badland-moon.conf` and `orbit-earth.conf` in `.local/dominion-wars-usa/`. The 3.3 path ignores the two advanced switches and preserves their saved values. Save filters and cloud shell visibility on the global effects page and material choices on the HD page.
+
+Use **O** to inspect the original archive model, textures and cloud shell at full width. It bypasses external PNGs, filtering, wireframe, materials and both sets of effects. Press O again to resume editing. The preview camera and illumination still belong to the viewer. **L** approximates the warm mission tint. **A** toggles the divider. The left side always uses the archive textures. The number 1 only changes the sampling filter on the preview side.
+
+On Badland Moon or Earth, press **O** to enter the archive view and then **G** to use that world's original assets at the next game launch. This bypasses replacement PNGs, HD materials, the planet filter, per-draw enhancements and the new modules for that world. Badland Moon retains its original cloud shell even if C was disabled. The game still supplies the mission lighting and any full-frame post-processing. Press **D** in archive view to restore the saved enhancements without losing their settings. Saving or resetting the P panel also exits the in-game bypass. O alone never changes the game.
+
+For a restrained preview, start with F1, F2, F4 and F6. F3 and F5 share a weather field but can be toggled independently. F7 moves an artificial occluder and may darken a region of the surface. F8 meters the texture independently of the frame. These are approximations for an orbital view. The game supplies no orbital ephemerides, terrain elevation survey or weather data.
+
+### HD materials
+
+Choose Badland Moon, Earth (Tierra) or Sabre in the viewer. The HD panel opens for these models. On Badland Moon and Earth, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
+
+| Material key | Action on side B |
+| --- | --- |
+| F1 | Switch the color map between the original and HD. Turning it off clears the 4K selection. |
+| F2 | Use tangent-space normals. |
+| F3 | Vary roughness across the surface. |
+| F4 | Enable mineral reflections on Badland Moon, metal reflections on Sabre or wave highlights on Earth. |
+| F5 | Darken texture cavities with the AO map. |
+| F6 | Use the height gradient for surface relief. |
+| F7 | Show thermal fissures on Badland Moon, illuminated windows and engines on Sabre or night lights on Earth. |
+| T | Toggle all seven maps. |
+| K | Switch between the external 4K color map and the local HD color map. Other map switches stay unchanged. |
+| A / E | Toggle the comparison divider / collapse the panel. |
+| G / D | Save the selected material / remove its override at the next launch. |
+
+The default is off. Each model has its own file in the private installation, named `material-badland-moon.conf`, `material-earth.conf` or `material-sabre.conf`. To compare the two higher resolutions, press T from the default state and then K. Press G on the model you want to apply. Filters 1–4 control the legacy texture path. HD maps use trilinear mipmaps.
+
+The first viewer run builds local 2048 × 2048 packs from your archive. You can also run `./viewer.sh --bake-materials` without a display. The baker skips existing directories. All three packs live under `.local/dominion-wars-usa/materials/`. Keep them private. The baked maps estimate material properties from color and procedural detail. Cloud cover, light placement and water boundaries are approximate.
+
+To customize a pack, copy its directory to `games/dominion-wars/mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth uses the metallic channel as its ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
+
+Optional 4096 × 4096 color maps live outside the checkout. Set `DW_MATERIALS_4K` to a directory containing `<model>/diffuse-4k.png` for any of `badland-moon`, `earth` and `sabre`. The default directory is `../retroprism-materials/dominion-wars` relative to the repository root. The other six maps stay at the pack resolution. A missing or invalid variant falls back to the local HD color map. Avoid committing any texture generated from the original game.
+
+Badland Moon appears in the first mission. K also selects the optional grayscale `badland-moon/clouds-4k.png` at 4096 × 4096. C controls the separate cloud layer and G saves its visibility from the HD or global effects panel. Without the optional map the original clouds remain available. The animated F3 clouds on the planet effects panel are independent. F7 on the material panel adds a procedural amber glow to some dark basins. Disable it for a cooler surface.
+
+### Sabre lighting
+
+Run `./viewer.sh`, select **Fleet → Sabre** (Tab from the planet list) and press **I**. **V** sets a forward three-quarter view of both Bussard collectors. **A** switches between the comparison and the full preview. Use **O** to inspect the original archive model with all enhancements bypassed. Wireframe also suppresses these lights.
+
+| Key | Effect |
+| --- | --- |
+| F1 | Animate the red plasma and lens highlights in the two Bussard collectors |
+| F2 | Animate the blue warp grilles with a bright core and fine ribs |
+| F3 | Light groups of windows with stable warm and cool colors |
+| F4 | Add a soft halo around the selected emitter classes |
+| T / E | Toggle all four switches / collapse the panel |
+| G / D | Save Sabre lighting for the next game launch / reset this lighting profile |
+
+Click a row's label to toggle it. Its **−** and **+** buttons enable that effect and adjust intensity in ten percentage point steps from 10% to 200%. Turning an effect off preserves its intensity. F4 by itself uses all three original light regions. With F1–F3 enabled individually, F4 follows the selected regions. The global graphics menu's bloom switch is independent.
+
+These settings start off and live in `.local/dominion-wars-usa/lighting-sabre.conf`. Each line contains the effect name, enabled flag and percentage. Press I again to return to the material controls. Saving either page leaves the other page's settings intact. The lighting works with the stock texture, HD materials and the optional external 4K diffuse. A direct PNG replacement must preserve the atlas layout and emitter colors for the masks to line up. The effect uses the original mesh and does not add geometry.
+
+### Sabre hull
+
+Start `./viewer.sh`, select Sabre in the fleet, then press **J** for **Casco 3D**. **V** frames the bow, **W** shows the mesh, **A** switches between the divider and the full preview, and **O** displays the unmodified archive model. The left side of the comparison always keeps the 392 original triangles.
+
+| Key | Effect | Adjustment |
+| --- | --- | --- |
+| F1 | Curve and subdivide smooth regions while retaining hard edges | Levels 1, 2 and 3 produce 1,568, 6,272 and 25,088 triangles |
+| F2 | Smooth normals and shape the highlights | 10–200% |
+| F3 | Approximate diffuse bounce, ambient fill and contact shading | 10–200% |
+| F4 | Reflect colored light from collectors, warp grilles and windows onto nearby panels | 10–200% |
+
+Click **−** or **+** on a row to adjust and enable it. **T** toggles all four modules. **G** saves the hull for the next game launch. **D** restores the default hull settings. The four switches start off, with level 2 selected for F1. The private file `.local/dominion-wars-usa/hull-sabre.conf` is independent of both lighting and HD materials. A faint contribution from the original luminous paint remains available with F4 alone. Enable the corresponding sources on the I page to control their power. Save each changed page separately.
+
+The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived from the local intact model and retains its UV layout. A direct texture replacement should preserve the same layout. The renderer keeps the game's own mesh when it cannot verify the projected geometry, including incomplete draws and unsupported damage or detail variants. The indirect light is an approximation based on the hull itself. Other moving ships do not cast indirect light onto it.
 
 ## Controls
 

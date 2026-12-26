@@ -1,0 +1,149 @@
+#include "material.hpp"
+#include "catalog.hpp"
+#include <filesystem>
+#include <png.h>
+#include <unistd.h>
+
+namespace hd {
+namespace {
+namespace fs=std::filesystem;
+constexpr int N=2048;
+using Byte=unsigned char;
+using Buffer=std::vector<Byte>;
+float sat(float x){return std::clamp(x,0.f,1.f);}
+Byte byte(float x){return Byte(255*sat(x)+.5f);}
+float ramp(float lo,float hi,float v){float t=sat((v-lo)/(hi-lo));return t*t*(3-2*t);}
+float noise(int x,int y){
+    unsigned n=unsigned(x)*1597334677u+unsigned(y)*3812015801u;
+    n=(n^(n>>16))*2246822519u;
+    return float((n^(n>>13))&65535)/65535;
+}
+float field(int x,int y,int period){
+    int i=x/period,j=y/period,k=(i+1)%(N/period),l=(j+1)%(N/period);
+    float a=ramp(0,period,x%period),b=ramp(0,period,y%period);
+    return (1-b)*((1-a)*noise(i,j)+a*noise(k,j))+b*((1-a)*noise(i,l)+a*noise(k,l));
+}
+void png(const fs::path &dir,int index,const Buffer &pixels,int channels){
+    png_image image{};
+    image.version=PNG_IMAGE_VERSION;image.width=N;image.height=N;
+    image.format=channels==1?PNG_FORMAT_GRAY:channels==3?PNG_FORMAT_RGB:PNG_FORMAT_RGBA;
+    image.flags=PNG_IMAGE_FLAG_FAST;
+    auto path=dir/(std::string(files[index])+".png");
+    if(!png_image_write_to_file(&image,path.c_str(),0,pixels.data(),0,nullptr))
+        throw std::runtime_error("Cannot write "+path.string());
+}
+// Catmull-Rom in texel centers. The original UVs extend across wrap boundaries.
+struct Kernel {
+    int index[4];
+    float weight[4];
+    explicit Kernel(int x){
+        float q=(x+.5f)/8-.5f,t=q-floorf(q);
+        for(int k=0;k<4;k++)index[k]=(int(floorf(q))+k-1)&255;
+        weight[0]=-.5f*t+t*t-.5f*t*t*t;weight[1]=1-2.5f*t*t+1.5f*t*t*t;
+        weight[2]=.5f*t+2*t*t-1.5f*t*t*t;weight[3]=.5f*(t-1)*t*t;
+    }
+};
+void build(int slot,const catalog::Image &img,const fs::path &dir){
+    if(img.w!=256||img.h!=256)throw std::runtime_error("Unexpected source dimensions");
+    constexpr int area=N*N;
+    Buffer rgb(area*4),normal(area*3),rough(area),metal(area),ao(area),height(area),light(area*3);
+    for(int y=0;y<N;y++){
+        Kernel v(y);
+        for(int x=0;x<N;x++){
+            Kernel u(x);
+            int i=y*N+x;
+            float c[3]={};
+            for(int j=0;j<4;j++)for(int k=0;k<4;k++){
+                unsigned p=img.pixels[v.index[j]*256+u.index[k]];
+                for(int h=0;h<3;h++)c[h]+=float((p>>(h*8))&255)*u.weight[k]*v.weight[j]/255.f;
+            }
+            float r=sat(c[0]),g=sat(c[1]),b=sat(c[2]),l=.2126f*r+.7152f*g+.0722f*b;
+            float grain=noise(x,y)-.5f;
+            float fine=field(x,y,4)-.5f,mid=field(x,y,16)-.5f;
+            float h,variation;
+            if(slot==Earth){
+                float ocean=ramp(.025f,.18f,b-r)*(1-ramp(.33f,.74f,g));
+                float cloud=ramp(.40f,.82f,std::min(r,g));
+                float land=(1-ocean)*(1-cloud);
+                variation=(.29f*fine+.17f*mid+.10f*grain)*(1-.82f*ocean);
+                h=.26f+land*(.12f+.42f*l+.12f*mid+.075f*fine+.024f*grain);
+                rough[i]=byte(.85f-.68f*ocean+.08f*fine);
+                // Dielectric ocean mask replaces the metallic channel for Earth.
+                metal[i]=byte(ocean);
+                float cluster=ramp(.54f,.85f,field(x,y,32));
+                float city=land*cluster*ramp(.82f,.98f,noise(x/2,y/2))*ramp(.07f,.21f,g);
+                light[3*i]=byte(city);light[3*i+1]=byte(.72f*city);light[3*i+2]=byte(.32f*city);
+            }else if(slot==Moon){
+                // Keep bright mineral deposits matte. Expose a little polished
+                // rock in crater rims and warm fissures in the darkest basins.
+                float dust=ramp(.39f,.79f,l);
+                float rock=1-dust;
+                float ridge=1-std::abs(2*mid);
+                float broad=field(x,y,64);
+                variation=(.27f*fine+.17f*mid+.10f*grain)*(.55f+.45f*rock);
+                h=.18f+.46f*l+.075f*ridge+.06f*fine+.022f*grain;
+                rough[i]=byte(.65f+.23f*dust+.14f*fine-.18f*ridge*rock);
+                metal[i]=byte(rock*(.09f+.32f*ridge+.10f*mid));
+                float crack=1-ramp(.008f,.054f,std::abs(fine+.27f*mid));
+                float heat=crack*(1-ramp(.13f,.31f,l))*ramp(.52f,.8f,broad);
+                light[3*i]=byte(heat);light[3*i+1]=byte(.32f*heat);light[3*i+2]=byte(.052f*heat);
+            }else{
+                // Filtered hull seams and brushed panels inspired by ARM scene3d.
+                float blue=ramp(.13f,.50f,b-r),red=ramp(.19f,.52f,r-g);
+                float window=ramp(.55f,.82f,l)*ramp(.023f,.11f,r-b);
+                float paint=1-std::max({blue,red,window});
+                int row=y/32,col=(x+16*(row%2))/64;
+                float panel=noise(col,row)-.5f;
+                float seam=(y%32==0||(x+16*(row%2))%64==0)?1.f:0.f;
+                variation=paint*(.115f*panel+.037f*grain+.024f*(noise(x/12,y)-.5f)-.14f*seam);
+                h=.2f+.55f*l+paint*(.086f*panel-.11f*seam+.015f*grain);
+                rough[i]=byte(.42f+.18f*panel+.13f*(1-paint)+.095f*grain);
+                metal[i]=byte(paint*(.54f+.27f*panel+.16f*(1-l)));
+                light[3*i]=byte(.87f*red+window+.06f*blue);
+                light[3*i+1]=byte(.14f*red+.85f*window+.56f*blue);
+                light[3*i+2]=byte(.08f*red+.48f*window+blue);
+            }
+            height[i]=byte(h);
+            for(int k=0;k<3;k++)rgb[4*i+k]=byte(c[k]*(1+variation));
+            rgb[4*i+3]=img.pixels[(y/8)*256+x/8]>>24;
+        }
+    }
+    // umk3-3d bake_material: tangent normals from local height differences.
+    // AO here measures texture cavities, without assuming unique mesh UVs.
+    auto z=[&](int x,int y){return height[(y&(N-1))*N+(x&(N-1))]/255.f;};
+    for(int y=0;y<N;y++)for(int x=0;x<N;x++){
+        int i=y*N+x;
+        float dx=2.8f*(z(x-1,y)-z(x+1,y)),dy=2.8f*(z(x,y+1)-z(x,y-1));
+        float f=.5f/std::sqrt(1+dx*dx+dy*dy);
+        normal[3*i]=byte(.5f+f*dx);normal[3*i+1]=byte(.5f+f*dy);normal[3*i+2]=byte(.5f+f);
+        float near=.25f*(z(x+5,y)+z(x-5,y)+z(x,y+5)+z(x,y-5));
+        ao[i]=byte(1-std::clamp((near-z(x,y))*2.3f,0.f,.48f));
+    }
+    png(dir,0,rgb,4);png(dir,1,normal,3);png(dir,2,rough,1);png(dir,3,metal,1);
+    png(dir,4,ao,1);png(dir,5,height,1);png(dir,6,light,3);
+    std::ofstream out(dir/"material.json");
+    out<<"{\n  \"version\": 1,\n  \"source\": \""<<keys[slot]<<"\",\n  \"size\": "<<N<<"\n}\n";
+    out.close();
+    if(!out)throw std::runtime_error("Cannot write material manifest");
+}
+}
+void bake(){
+    fs::create_directories("materials");
+    constexpr catalog::Item items[]={catalog::worlds[1],catalog::ships[0],catalog::worlds[0]};
+    static_assert(std::size(items)==Count);
+    for(int i=0;i<Count;++i){
+        auto dest=fs::path("materials")/names[i];
+        if(fs::exists(dest))continue;
+        catalog::Archive archive("rs/bolts/ds9blt.blt");
+        if(items[i].group!=groups[i])throw std::runtime_error("Wrong material source");
+        auto model=archive.load(items[i]);
+        auto temp=fs::path(dest.string()+".tmp-"+std::to_string(getpid()));
+        if(!fs::create_directory(temp))throw std::runtime_error("Cannot stage material");
+        try{
+            build(i,model.images.at(0),temp);
+            fs::rename(temp,dest);
+        }catch(...){fs::remove_all(temp);throw;}
+        fprintf(stderr,"Baked %s material at %d x %d\n",names[i],N,N);
+    }
+}
+}

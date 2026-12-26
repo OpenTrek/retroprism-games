@@ -1,5 +1,9 @@
 #include "catalog.hpp"
-#include "planet-filter.hpp"
+#include "planet-mesh.hpp"
+#include "material.hpp"
+#include "sabre-lights.hpp"
+#include "sabre-hull.hpp"
+#include "visual/post.hpp"
 #include "visual/mods.hpp"
 #include <cairo.h>
 #define GL_GLEXT_PROTOTYPES
@@ -69,21 +73,38 @@ struct Layer {
 
 struct Object {
     Model model;
-    std::vector<GLuint> textures;
+    bool replaced=false;
+    std::vector<GLuint> textures,originals;
+    int originalW=0,originalH=0;
     float x=0,y=0,z=0,scale=1;
     ~Object(){clear();}
     void clear(){
         glDeleteTextures(textures.size(),textures.data());
         textures.clear();
+        glDeleteTextures(originals.size(),originals.data());
+        originals.clear();
     }
     void load(Archive &archive,Item item,retro::Mods &mods){
         clear();
         model=archive.load(item);
+        replaced=false;
+        originalW=model.images.front().w;
+        originalH=model.images.front().h;
         textures.resize(model.images.size());
+        originals.resize(textures.size());
         glGenTextures(textures.size(),textures.data());
         for(size_t i=0;i<textures.size();++i){
             auto &img=model.images[i];
-            mods.replace(img.pixels,img.w,img.h);
+            // Mods may replace the pixels and change dimensions. Keep A on
+            // the original archive even when a replacement is installed.
+            auto candidate=img;
+            if(mods.replace(candidate.pixels,candidate.w,candidate.h)){
+                replaced=true;
+                glGenTextures(1,&originals[i]);
+                glBindTexture(GL_TEXTURE_2D,originals[i]);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,img.w,img.h,0,GL_RGBA,GL_UNSIGNED_BYTE,img.pixels.data());
+                img=std::move(candidate);
+            }
             glBindTexture(GL_TEXTURE_2D,textures[i]);
             glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,img.w,img.h,0,GL_RGBA,GL_UNSIGNED_BYTE,img.pixels.data());
             glGenerateMipmap(GL_TEXTURE_2D);
@@ -108,9 +129,111 @@ struct Viewer {
     Archive archive{"rs/bolts/ds9blt.blt"};
     retro::Mods mods;
     Object subject,cloud;
+    hd::Library library;
+    int slot=-1;
+    bool materialPage=false,orbitPage=false,originalOnly=false;
+    orbit::Profiles profiles;
+    sabre::Profile lighting;
+    hull::Profile body;
+    std::unique_ptr<hull::Model> ship;
+    bool lightPage=false,hullPage=false;
+    bool shipPage()const{return lightPage||hullPage;}
+    void switchShipPage(bool geometry){
+        if(geometry){hullPage=!hullPage;lightPage=false;}
+        else{lightPage=!lightPage;hullPage=false;}
+    }
+    bool sabreModel()const{return fleet&&item().group==hd::groups[hd::Sabre];}
+    void bowView(){
+        yaw=3.58f;pitch=.5f;zoom=1;panX=panY=0;dirty=true;
+    }
+    bool animateShip()const{return sabreModel()&&!originalOnly&&!wire&&(lighting.preview.mask&3);}
+    std::unique_ptr<PostProcess> glow;
+    int glowWidth=0,glowHeight=0;
+    orbit::Profile *profile(){return fleet?nullptr:profiles.find(item().group);}
+    orbit::Settings orbitSettings(){return profiles.current(fleet?0:item().group,version);}
+    void changeMaterialPage(){
+        if(orbitPage){orbitPage=false;materialPage=true;}
+        else materialPage=!materialPage;
+    }
+    bool hasPack()const{return slot>=0&&library.pack[slot].size>0;}
+    bool materialUI()const{return !shipPage()&&!orbitPage&&hasPack()&&(fleet||materialPage);}
+    void variant(){
+        auto &pack=library.pack[slot];
+        if(!pack.available4K){message="Falta la textura 4K";return;}
+        if(pack.mask&hd::fourK)pack.mask&=~hd::fourK;
+        else if(pack.load4K(slot))pack.mask|=hd::fourK|1u;
+        else message="No se pudo abrir la textura 4K";
+    }
+    void toggle(int row){
+        if(hullPage){body.preview.mask^=1u<<row;return;}
+        if(lightPage){lighting.preview.mask^=1u<<row;return;}
+        if(orbitPage){
+            unsigned bit=(1u<<row)&orbit::available(version);
+            if(!bit)message="Requiere la ruta OpenGL 4.6";
+            profile()->preview.mask^=bit;
+            return;
+        }
+        if(!materialUI()){fx^=planet::modules[row].bit;return;}
+        auto &mask=library.pack[slot].mask;
+        mask^=1u<<row;
+        if(!row)mask&=~hd::fourK;
+    }
+    void apply(bool restore){
+        if(originalOnly){
+            if(profile())message=profile()->setOriginal(!restore)?"Guardado para el próximo inicio":"No se pudo guardar";
+            dirty=true;
+            return;
+        }
+        if(shipPage()){
+            bool savedOK=hullPage?body.apply(restore):lighting.apply(restore);
+            message=savedOK?"Guardado para el próximo inicio":"No se pudo guardar";
+            dirty=true;
+            return;
+        }
+        if(orbitPage){
+            message=profile()->apply(restore,version)?"Guardado para el próximo inicio":"No se pudo guardar";
+            dirty=true;
+            return;
+        }
+        if(!materialUI()){if(!fleet)save(restore?-1:mode);return;}
+        auto &pack=library.pack[slot];
+        bool ok=pack.save(slot,restore?0:pack.mask);
+        if(ok&&slot==hd::Moon&&!restore&&clouds!=saved.cloudLayer){
+            auto next=saved;
+            next.cloudLayer=clouds;
+            ok=writePlanet(next);
+        }
+        message=ok?"Guardado para el próximo inicio":"No se pudo guardar";
+        dirty=true;
+    }
     Layer bg,ui;
     bool fleet=false,warm=false,split=true,wire=false,clouds=true,dirty=true,sliding=false,rotating=false;
-    int index=0,mode=3,divider=cx,saved=planet::load(),width=W,height=H,version;
+    planet::Settings saved=planet::load();
+    unsigned fx=saved.effects,previewTriangles=0;
+    int index=0,mode=saved.mode<0?3:saved.mode,divider=cx,width=W,height=H,version,angle=saved.angle;
+    bool expanded=true;
+    float seconds=0;
+    planet::Settings preset()const{return {mode,fx,angle,clouds};}
+    void rotateSun(int increment){
+        auto &degrees=orbitPage?profile()->preview.angle:angle;
+        degrees=(degrees+increment+360)%360;
+    }
+    void toggleAll(){
+        if(shipPage()){
+            auto &mask=hullPage?body.preview.mask:lighting.preview.mask;
+            mask=mask==sabre::all?0:sabre::all;
+            return;
+        }
+        if(orbitPage){
+            auto &mask=profile()->preview.mask;
+            unsigned bits=orbit::available(version);
+            mask=(mask&bits)==bits?mask&~bits:mask|bits;
+            return;
+        }
+        if(!materialUI()){fx=fx==planet::all?0:planet::all;return;}
+        auto &mask=library.pack[slot].mask;
+        mask=(mask&hd::all)==hd::all?0:mask|hd::all;
+    }
     float yaw=0,pitch=0,zoom=1,panX=0,panY=0;
     std::string message;
     int count()const{return fleet?std::size(ships):std::size(worlds);}
@@ -120,28 +243,168 @@ struct Viewer {
         panX=panY=0;divider=cx;dirty=true;
     }
     void select(bool ship,int number){
-        fleet=ship;index=(number+count())%count();
+        originalOnly=false;fleet=ship;index=(number+count())%count();
+        if(!sabreModel())lightPage=hullPage=false;
+        if(!profile())orbitPage=false;
+        else originalOnly=profile()->original;
         subject.load(archive,item(),mods);
+        slot=subject.replaced?-1:hd::slotForGroup(item().group);
+        materialPage=slot>=0&&library.pack[slot].load(slot);
+        if(slot>=0&&!materialPage)fprintf(stderr,"Material unavailable: %s\n",hd::names[slot]);
         message.clear();reset();
     }
     explicit Viewer(int gl):version(gl){
+        clouds=saved.cloudLayer;
         bg.sky();cloud.load(archive,{126,3,"Clouds"},mods);
         select(false,0);
     }
-    void save(int setting){
+    bool writePlanet(const planet::Settings &next){
         // Same private working directory as the game renderer.
         char temp[]="planet-filter.XXXXXX";
         int fd=mkstemp(temp);
         bool ok=false;
         if(fd>=0){
-            std::string value=std::string(setting<0?"default":planet::names[setting])+"\n";
+            std::string value=next.serialize();
             bool wrote=write(fd,value.data(),value.size())==ssize_t(value.size());
             ok=close(fd)==0&&wrote&&std::rename(temp,planet::file)==0;
             if(!ok)unlink(temp);
         }
-        if(ok)saved=setting;
+        if(ok)saved=next;
+        return ok;
+    }
+    void save(int setting){
+        bool ok=writePlanet(setting<0?planet::Settings{}:preset());
+        if(ok&&setting<0){mode=0;fx=0;angle=saved.angle;clouds=true;}
         message=ok?"Guardado para el próximo inicio":"No se pudo guardar";
         dirty=true;
+    }
+    static constexpr int menuX=W-268, menuY=202, rowY=menuY+46;
+    static constexpr int lightRow=80;
+    void shipPanel(){
+        auto &t=ui;
+        const int x=menuX;
+        unsigned mask=hullPage?body.preview.mask:lighting.preview.mask;
+        const auto &amount=hullPage?body.preview.amount:lighting.preview.percent;
+        unsigned savedMask=hullPage?body.saved.mask:lighting.saved.mask;
+        bool pending=hullPage?!(body.preview==body.saved):!(lighting.preview==lighting.saved);
+        t.box(x,menuY,244,expanded?426:40,ink,.96);
+        t.box(x,menuY,244,2,cyan);
+        t.text(x+14,menuY+27,hullPage?"CASCO 3D   /   B":"ILUMINACIÓN   /   B",14,cyan,true);
+        t.text(x+192,menuY+27,expanded?"E   −":"E   +",14,white,true);
+        if(expanded){
+            constexpr unsigned accents[]={0xff786b,0x6deaff,0xffd38c,cyan};
+            for(int i=0;i<4;i++){
+                const int y=rowY+i*lightRow;
+                const bool on=mask&(1u<<i);
+                const unsigned accent=on?(hullPage?cyan:accents[i]):muted;
+                t.box(x+8,y,228,75,on?0x163344:slate);
+                t.text(x+15,y+22,"F"+std::to_string(i+1),13,accent,true);
+                t.text(x+43,y+22,hullPage?hull::labels[i]:sabre::labels[i],14,on?white:muted,true);
+                t.box(x+202,y+10,26,13,on?accent:0x445b70);
+                t.box(x+(on?217:204),y+12,9,9,on?ink:white);
+                t.box(x+16,y+49,78,4,0x394e64);
+                bool detail=hullPage&&i==0;
+                t.box(x+16,y+49,78.*amount[i]/(detail?3:200),4,accent);
+                t.text(x+104,y+56,std::to_string(amount[i])+(detail?" / 3":" %"),13,accent,true);
+                for(int k=0;k<2;k++){
+                    t.box(x+162+35*k,y+35,31,31,ink,.74);
+                    t.text(x+171+35*k,y+56,k?"+":"−",17,white,true);
+                }
+            }
+            t.box(x+8,rowY+324,228,44,0x183752);
+            t.text(x+20,rowY+352,mask==sabre::all?"T    Apagar todos":"T    Activar todos",15,white,true);
+        }
+        t.box(left+815,801,300,42,0x392e23);
+        t.text(left+831,828,hullPage?"G   Aplicar casco a Sabre":"G   Aplicar luces a Sabre",15,gold,true);
+        t.text(left+26,877,"En el juego    ·    "+std::to_string(__builtin_popcount(savedMask))+
+               (hullPage?" / 4    ·    D   Restablecer casco":" / 4    ·    D   Restablecer iluminación"),15,muted,true);
+        t.text(left+680,877,message.empty()&&pending?"Cambios sin aplicar":message,15,cyan,true);
+    }
+    void orbitPanel(){
+        auto &t=ui;
+        auto &p=*profile();
+        bool moon=p.group==106;
+        const char *labels[]={moon?"Regolito Hapke":"Océano Cox-Munk","Rayleigh + Mie",
+            moon?"Polvo 3D":"Nubes 3D","Sombra del relieve",moon?"Sombra del polvo":"Sombra de nubes",
+            "Luz de rebote","Eclipse simulado","Exposición AgX",moon?"Polvo alto":"Cirros","Teselación"};
+        int x=menuX;
+        t.box(x,menuY,244,expanded?504:40,ink,.96);
+        t.box(x,menuY,244,2,cyan);
+        t.text(x+14,menuY+27,"PLANETA   /   B",14,cyan,true);
+        t.text(x+192,menuY+27,expanded?"E   −":"E   +",14,white,true);
+        if(expanded){
+            for(int i=0;i<10;i++){
+                int y=rowY+i*36;
+                bool enabled=orbitSettings().mask&(1u<<i),locked=i>=8&&version<46;
+                t.box(x+8,y,228,33,enabled?0x163344:slate);
+                t.text(x+15,y+22,"F"+std::to_string(i+1),13,enabled?cyan:muted,true);
+                t.text(x+47,y+22,labels[i],13,enabled?white:muted,true);
+                if(i>=8)t.text(x+170,y+22,"4.6",12,gold,true);
+                if(locked)t.text(x+207,y+22,"—",13,muted,true);
+                else{
+                    t.box(x+202,y+10,26,13,enabled?cyan:0x445b70);
+                    t.box(x+(enabled?217:204),y+12,9,9,enabled?ink:white);
+                }
+            }
+            int y=rowY+360;
+            t.text(x+14,y+30,"Sol   "+std::to_string(p.preview.angle)+"°",15,white,true);
+            for(int i=0;i<2;i++){
+                t.box(x+143+i*48,y+7,44,34,slate);
+                t.text(x+157+i*48,y+30,i?"+":"−",18,cyan,true);
+            }
+            t.box(x+8,y+50,228,38,0x183752);
+            t.text(x+21,y+75,orbitSettings().mask==orbit::available(version)?"T    Apagar todos":"T    Activar todos",15,white,true);
+        }
+        t.box(left+815,801,300,42,0x392e23);
+        t.text(left+831,828,"G   Aplicar a "+std::string(item().label),15,gold,true);
+        t.text(left+26,877,"En el juego    ·    "+std::to_string(__builtin_popcount(p.saved.mask&orbit::available(version)))+
+            " / "+std::to_string(version>=46?10:8)+"    ·    D   Restablecer este planeta",15,muted,true);
+        t.text(left+680,877,message.empty()&&!(p.saved==p.preview)?"Cambios sin aplicar":message,15,cyan,true);
+    }
+    void effectsPanel(){
+        auto &t=ui;
+        const int x=menuX;
+        t.box(x,menuY,244,expanded?442:40,ink,.95);
+        t.box(x,menuY,244,2,cyan);
+        bool hdPage=materialUI();
+        if(hasPack()&&!fleet){
+            t.box(left+296,21,250,38,0x183752);
+            t.text(left+310,46,hdPage?"H    Ver efectos del planeta":"H    Ver materiales HD",14,cyan,true);
+        }
+        t.text(x+14,menuY+27,hdPage?"MATERIAL HD   /   B":"EFECTOS   /   B",14,cyan,true);
+        t.text(x+192,menuY+27,expanded?"E   −":"E   +",14,white,true);
+        if(!expanded)return;
+        int row=0;
+        for(auto m:planet::modules){
+            const int y=rowY+40*row++;
+            bool enabled=hdPage?(library.pack[slot].mask&(1u<<(row-1))):(fx&m.bit);
+            const char *label=hdPage?hd::labels[row-1]:m.label;
+            if(hdPage&&slot==hd::Earth&&row==4)label="Océano / Fresnel";
+            if(hdPage&&slot==hd::Moon&&row==4)label="Brillo mineral";
+            if(hdPage&&slot==hd::Moon&&row==7)label="Grietas térmicas";
+            t.box(x+8,y,228,37,enabled?0x163344:slate);
+            t.text(x+16,y+24,"F"+std::to_string(row),13,enabled?cyan:muted,true);
+            t.text(x+46,y+24,label,14,enabled?white:muted,true);
+            t.box(x+202,y+12,26,13,enabled?cyan:0x445b70);
+            t.box(x+(enabled?217:204),y+14,9,9,enabled?ink:white);
+        }
+        const int y=rowY+280;
+        if(hdPage){
+            auto &pack=library.pack[slot];
+            bool variant=pack.mask&hd::fourK;
+            t.box(x+8,y+5,228,40,variant?0x453224:slate);
+            std::string current=variant?"4K":(pack.mask&1)?std::to_string(pack.size):"Original";
+            t.text(x+19,y+31,pack.available4K?"K   Textura    ·    "+current:"K   Sin variante 4K",15,variant?gold:muted,true);
+        }else{
+            t.text(x+14,y+30,"Sol   "+std::to_string(angle)+"°",15,white,true);
+            for(int i=0;i<2;++i){
+                t.box(x+143+i*48,y+7,44,34,slate);
+                t.text(x+157+i*48,y+30,i?"+":"−",18,cyan,true);
+            }
+        }
+        bool all=hdPage?(library.pack[slot].mask&hd::all)==hd::all:fx==planet::all;
+        t.box(x+8,y+54,228,40,0x183752);
+        t.text(x+21,y+80,all?"T    Apagar todos":"T    Activar todos",15,white,true);
     }
     void panel(){
         auto &t=ui;
@@ -162,35 +425,74 @@ struct Viewer {
             int y=159+39*i;
             if(i==index){t.box(16,y,262,37,0x193348);t.box(16,y,3,37,gold);}
             t.text(29,y+25,(i<9?"0":"")+std::to_string(i+1),13,i==index?gold:muted,true);
-            t.text(65,y+25,(fleet?ships:worlds)[i].label,16,i==index?white:0xbcd1e2,i==index);
+            auto entry=(fleet?ships:worlds)[i];
+            t.text(65,y+25,entry.label,16,i==index?white:0xbcd1e2,i==index);
+            if(hd::slotForGroup(entry.group)>=0)t.text(235,y+24,"HD",12,cyan,true);
         }
         t.box(24,724,242,1,slate);
-        t.text(24,758,"VISTA  /  3D",13,cyan,true);
+        t.text(24,766,"VISTA  /  3D",13,cyan,true);
         t.text(24,790,"Arrastrar para girar",16,white);
         t.text(24,816,"Botón derecho para mover",16,white);
         t.text(24,842,"Rueda para acercar",16,white);
         t.text(24,876,"R   Restablecer     W   Malla",15,muted,true);
-        if(split){
+        t.box(18,710,260,36,originalOnly?gold:slate);
+        t.text(29,734,originalOnly?"O   Volver a la vista previa":"O   Ver original completo",15,originalOnly?ink:white,true);
+        if(split&&!originalOnly){
             t.box(divider,top,1,bottom-top,white,.72);
             t.box(divider-15,723,31,30,0x183752);
             t.text(divider-11,744,"‹  ›",16,cyan,true);
             t.box(left+24,728,132,34,ink,.92);t.text(left+39,751,"A   Original",15,gold,true);
-            t.box(W-169,728,145,34,ink,.92);t.text(W-154,751,std::string("B   ")+labels[mode],15,cyan,true);
+            t.box(W-169,728,145,34,ink,.92);std::string label=labels[mode];
+            if(hasPack()&&(library.pack[slot].mask&1))
+                label=library.pack[slot].mask&hd::fourK?"Color 4K":"Color HD";
+            t.text(W-154,751,"B   "+label,15,cyan,true);
         }
         t.box(left+22,99,290,92,ink,.8);
         t.text(left+38,133,item().label,23,white,true);
         auto &img=subject.model.images.front();
         int triangles=0;
         for(auto &p:subject.model.parts)triangles+=p.triangles.size()/3;
-        t.text(left+38,157,std::to_string(triangles)+" triángulos    ·    "+std::to_string(img.w)+" × "+std::to_string(img.h),14,muted);
+        std::string geometry=std::to_string(triangles)+" triángulos";
+        if(previewTriangles>unsigned(triangles))
+            geometry=std::to_string(triangles)+" → "+std::to_string(previewTriangles)+" tris";
+        int resolution=img.w;
+        if(hasPack()&&(library.pack[slot].mask&1))
+            resolution=library.pack[slot].mask&hd::fourK?4096:library.pack[slot].size;
+        if(originalOnly){
+            geometry=std::to_string(triangles)+" triángulos";
+            resolution=subject.originalW;
+        }
+        t.text(left+38,157,geometry+"    ·    "+std::to_string(resolution)+" × "+std::to_string(originalOnly?subject.originalH:resolution==img.w?img.h:resolution),13,muted);
         t.text(left+38,178,"BOLT  "+std::to_string(item().group)+" / "+std::to_string(item().index)+"     ·     "+std::to_string(int(zoom*100))+" %",13,cyan,true);
         t.box(W-224,149,200,38,ink,.9);
         t.text(W-210,174,warm?"L   Luz de misión":"L   Luz neutra",15,warm?gold:muted,true);
         if(!fleet&&index==0){
-            t.box(W-180,99,156,38,ink,.9);
-            t.text(W-165,124,clouds?"C   Nubes  ON":"C   Nubes  OFF",15,clouds?cyan:muted,true);
+            t.box(W-268,99,244,38,ink,.9);
+            bool high=!originalOnly&&hasPack()&&!cloud.replaced&&library.pack[slot].useClouds4K();
+            std::string name=originalOnly?"Nubes originales":high?"C   Nubes 4K":"C   Nubes originales";
+            t.text(W-254,124,name+((originalOnly||clouds)?"  ON":"  OFF"),15,(originalOnly||clouds)?cyan:muted,true);
         }
         t.box(left,bottom,W-left,1,0x22405a);
+        if(originalOnly){
+            t.box(left+24,728,272,34,ink,.92);
+            t.text(left+39,751,"Original   ·   Sin mejoras",15,gold,true);
+            t.box(left+815,801,300,42,slate);
+            t.text(left+831,828,"O   Volver a la vista previa",15,white,true);
+            if(profile()){
+                t.box(left+25,801,353,42,0x392e23);
+                t.text(left+39,828,"G   Usar original en el juego",15,gold,true);
+                t.box(left+396,801,395,42,slate);
+                t.text(left+410,828,"D   Recuperar las mejoras guardadas",15,white,true);
+                t.text(left+26,877,profile()->original?"En el juego    ·    Original":"En el juego    ·    Mejoras permitidas",15,muted,true);
+                t.text(left+560,877,message,15,cyan,true);
+            }else{
+                t.text(left+26,828,"Modelo y texturas del archivo original   ·   Sin filtros ni reemplazos",16,white,true);
+                t.text(left+26,877,"L   Cambiar iluminación del visor     ·     R   Restablecer la cámara",15,muted,true);
+            }
+            t.upload();dirty=false;
+            return;
+        }
+
         for(int k=0;k<4;++k){
             int x=left+25+k*145;
             t.box(x,801,136,42,k==mode?cyan:slate);
@@ -198,11 +500,36 @@ struct Viewer {
         }
         t.box(left+613,801,184,42,slate);
         t.text(left+628,828,split?"A   Vista completa":"A   Comparar",15,white,true);
-        if(!fleet){
+        if(profile()){
+            if(profile()->original)t.text(left+25,215,"Juego en modo original   ·   O / D para salir",14,gold,true);
+            t.box(left+560,21,228,38,orbitPage?cyan:0x183752);
+            t.text(left+575,46,orbitPage?"P    Volver":"P    Módulos planetarios",14,orbitPage?ink:cyan,true);
+        }
+        if(sabreModel()){
+            t.box(left+282,21,188,38,lightPage?cyan:0x183752);
+            t.text(left+295,46,lightPage?"I    Volver":"I    Iluminación",14,lightPage?ink:cyan,true);
+            t.box(left+480,21,168,38,hullPage?cyan:0x183752);
+            t.text(left+493,46,hullPage?"J    Volver":"J    Casco 3D",14,hullPage?ink:cyan,true);
+            t.box(left+658,21,178,38,0x183752);
+            t.text(left+671,46,"V    Vista de proa",14,cyan,true);
+        }
+        if(shipPage())shipPanel();
+        else if(orbitPage)orbitPanel();
+        else if(materialUI()){
+            effectsPanel();
+            auto &pack=library.pack[slot];
+            t.box(left+815,801,300,42,0x392e23);
+            t.text(left+831,828,"G   Aplicar a "+std::string(item().label),15,gold,true);
+            std::string resolution=pack.saved&hd::fourK?"4K":pack.saved&1?std::to_string(pack.size):"Original";
+            t.text(left+26,877,"En el juego    ·    "+resolution+"    ·    "+std::to_string(__builtin_popcount(pack.saved&hd::all))+" / 7    ·    D   Quitar material",15,muted,true);
+            t.text(left+680,877,message.empty()&&(pack.mask!=pack.saved||(slot==hd::Moon&&clouds!=saved.cloudLayer))?"Cambios sin aplicar":message,15,cyan,true);
+        }else if(!fleet){
+            effectsPanel();
             t.box(left+815,801,300,42,0x392e23);
             t.text(left+831,828,"G   Aplicar a planetas del juego",15,gold,true);
-            t.text(left+26,877,"En el juego    ·    "+std::string(saved<0?"Según F1":labels[saved])+"       D   Volver a F1",15,muted,true);
-            t.text(left+680,877,message,15,cyan,true);
+            t.text(left+26,877,"En el juego    ·    "+std::string(saved.mode<0?"Según F1":labels[saved.mode])+"    ·    "+std::to_string(__builtin_popcount(saved.effects))+" efectos"+"       D   Volver a F1",15,muted,true);
+            bool pending=!(saved==preset())&&(saved.mode>=0||fx||mode||!clouds);
+            t.text(left+680,877,message.empty()&&pending?"Cambios sin aplicar":message,15,cyan,true);
         }else t.text(left+25,877,"Los filtros de la flota solo afectan a esta vista.",15,muted);
         t.upload();dirty=false;
     }
@@ -216,12 +543,16 @@ struct Viewer {
             float depth=b*x+a*y;
             return std::array<float,3>{a*x-b*y,c*z+d*depth,d*z-c*depth};
         };
+        auto *pack=!originalOnly&&!atmosphere&&hasPack()&&library.pack[slot].mask?&library.pack[slot]:nullptr;
         std::vector<Point> points;
-        float radius=(fleet?335.f:276.f)*zoom*(atmosphere?1.029f:1.f);
+        // Expand the cloud shell in all three dimensions. Scaling only the
+        // screen axes leaves coplanar patches around the center of the disk.
+        float shell=atmosphere?1.029f:1.f;
+        float radius=(fleet?335.f:276.f)*zoom*shell;
         for(auto &part:obj.model.parts)for(auto &v:part.triangles){
             auto p=turn((v.x-obj.x)*obj.scale,(v.y-obj.y)*obj.scale,(v.z-obj.z)*obj.scale);
             auto n=fleet?turn(v.nx,v.ny,v.nz):p;
-            float q=1.f/(1.f-p[2]*.13f);
+            float q=1.f/(1.f-p[2]*shell*.13f);
             float light=std::clamp(-.54f*n[0]+.54f*n[1]+.65f*n[2],0.f,1.f);
             unsigned value=unsigned((fleet?.44f+.56f*light:.30f+.70f*light)*255);
             if(atmosphere)value=unsigned(value*.62f);
@@ -229,20 +560,60 @@ struct Viewer {
             unsigned tint=0xff000000|value*0x10101u;
             if(warm)tint=0xff000000|(value<<16)|((value*215/255)<<8)|(value*100/255);
             points.push_back({cx+panX+p[0]*radius*q,cy+panY-p[1]*radius*q,
-                              .5f-p[2]*.4f,q,tint,0,v.u,v.v});
+                              .5f-p[2]*shell*.4f,q,tint,pack&&fleet?planet::Vec{n[0],n[1],n[2]}.unit().pack():0,v.u,v.v});
         }
+        Planet enhanced{};
+        if(!originalOnly&&!fleet&&!atmosphere&&(fx||pack||orbitSettings().mask))
+            enhanced=planet::prepare(points,0,points.size(),preset(),item().group,cx+panX,cy+panY,pack!=nullptr,orbitSettings());
+        HullPose pose;
+        bool refined=false;
+        if(!originalOnly&&sabreModel()&&body.preview.mask){
+            if(!ship)ship=std::make_unique<hull::Model>(archive);
+            ship->prepare(body.preview.level());
+            refined=ship->mesh.triangles()&&ship->alignment.fit(points.data(),points.size(),cx+panX,cy+panY,true,pose);
+            pose.tint[0]=1;pose.tint[1]=warm?215.f/255:1;pose.tint[2]=warm?100.f/255:1;
+        }
+        if(!atmosphere)previewTriangles=refined?ship->mesh.triangles():enhanced.triangles();
         canvas.begin(points.data(),points.size(),W,H);
-        auto pass=[&](int x0,int x1,int filter){
+        auto pass=[&](int x0,int x1,int filter,bool preview){
             glScissor(sx(x0),height-sy(bottom),sx(x1)-sx(x0),sy(bottom)-sy(top));
+            if(preview&&refined){
+                canvas.hull(ship->mesh,pose,body.preview.factors(),obj.textures.front(),Depth|WriteDepth|planet::modes[filter]);
+                return;
+            }
+            if(preview&&enhanced.count){
+                canvas.globe(enhanced,obj.textures.front(),Depth|WriteDepth|planet::modes[filter],seconds);
+                return;
+            }
             unsigned offset=0;
             for(auto &part:obj.model.parts){
                 unsigned flags=Depth|(atmosphere?Add:WriteDepth)|planet::modes[filter];
-                canvas.draw(offset,part.triangles.size(),obj.textures[part.image],flags);
+                GLuint original=obj.originals[part.image];
+                canvas.draw(offset,part.triangles.size(),!preview&&original?original:obj.textures[part.image],flags);
                 offset+=part.triangles.size();
             }
         };
-        if(split)pass(left,divider,0);
-        pass(split?divider:left,W,mode);
+        if(originalOnly){pass(left,W,0,false);return;}
+        if(split)pass(left,divider,0,false);
+        bool lit=sabreModel()&&!wire&&lighting.preview.mask;
+        bool bloom=lit&&(lighting.preview.mask&8);
+        if(bloom){
+            if(!glow||glowWidth!=width||glowHeight!=height){
+                glow=std::make_unique<PostProcess>(canvas.context(),width,height,height);
+                glowWidth=width;glowHeight=height;
+            }
+            // Preserve the background and the left archive view. Only side B
+            // writes to the selected-light attachment and receives the halo.
+            glow->begin(true,true);
+        }
+        if(lit)canvas.shipLights(lighting.preview.levels(),seconds);
+        bool highCloud=atmosphere&&clouds&&!obj.replaced&&hasPack()&&library.pack[slot].useClouds4K();
+        if(highCloud)library.pack[slot].bindClouds(canvas);
+        if(pack)pack->bind(canvas,slot,true);
+        if(!atmosphere||clouds)pass(split?divider:left,W,mode,true);
+        if(pack||highCloud)canvas.endMaterial();
+        if(lit)canvas.shipLights({},0);
+        if(bloom)glow->finish(0,false,false,sx(split?divider:left));
     }
     void draw(Canvas &canvas){
         glViewport(0,0,width,height);
@@ -250,9 +621,9 @@ struct Viewer {
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         bg.draw(canvas);
         glEnable(GL_SCISSOR_TEST);
-        if(wire)glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
+        if(wire&&!originalOnly)glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
         object(canvas,subject,false);
-        if(!fleet&&!index&&clouds&&!wire)object(canvas,cloud,true);
+        if(!fleet&&!index&&(originalOnly||clouds||split)&&(!wire||originalOnly))object(canvas,cloud,true);
         glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
         glDisable(GL_SCISSOR_TEST);
         if(dirty)panel();
@@ -260,17 +631,55 @@ struct Viewer {
         if(glGetError())throw std::runtime_error("Viewer OpenGL error");
     }
     void click(int x,int y){
-        if(x<left){
+        message.clear();
+        if((x>=18&&x<278&&y>=710&&y<746)||(originalOnly&&x>=left+815&&y>=801&&y<843)){
+            originalOnly=!originalOnly;
+        }else if(x<left){
             if(y>=102&&y<142)select(x>=148,0);
             if(y>=159&&y<159+39*count())select(fleet,(y-159)/39);
+        }else if(originalOnly){
+            if(profile()&&y>=801&&y<843&&x>=left+25&&x<left+378)apply(false);
+            else if(profile()&&y>=801&&y<843&&x>=left+396&&x<left+791)apply(true);
+            else if(x>=W-224&&y>=149&&y<187)warm=!warm;
+            else if(y>=top&&y<bottom)rotating=true;
         }else if(y>=801&&y<843){
             int col=x-left;
             if(col>=25&&col<605)mode=(col-25)/145;
             else if(col>=613&&col<797)split=!split;
-            else if(col>=815&&!fleet)save(mode);
+            else if(col>=815)apply(false);
         }else if(x>=W-224&&y>=149&&y<187)warm=!warm;
-        else if(!fleet&&!index&&x>=W-180&&y>=99&&y<137)clouds=!clouds;
-        else if(y>=top&&y<bottom){
+        else if(!fleet&&!index&&x>=W-268&&y>=99&&y<137)clouds=!clouds;
+        else if(profile()&&x>=left+560&&x<left+788&&y>=21&&y<59)orbitPage=!orbitPage;
+        else if(sabreModel()&&x>=left+658&&x<left+836&&y>=21&&y<59)bowView();
+        else if(sabreModel()&&x>=left+282&&x<left+470&&y>=21&&y<59)switchShipPage(false);
+        else if(sabreModel()&&x>=left+480&&x<left+648&&y>=21&&y<59)switchShipPage(true);
+        else if(shipPage()&&x>=menuX&&x<menuX+244&&y>=menuY&&y<menuY+(expanded?426:40)){
+            int offset=y-rowY;
+            if(offset<0)expanded=!expanded;
+            else if(offset<320){
+                int pos=offset%lightRow,row=offset/lightRow;
+                if(pos<32)toggle(row);
+                else if(pos>=35&&pos<66&&x>=menuX+162&&x<menuX+228){
+                    int sign=x<menuX+196?-1:1;
+                    if(hullPage)body.preview.adjust(row,sign);
+                    else lighting.preview.adjust(row,sign*10);
+                }
+            }else if(offset>=324&&offset<368)toggleAll();
+        }
+        else if(!orbitPage&&!fleet&&hasPack()&&x>=left+296&&x<left+546&&y>=21&&y<59)changeMaterialPage();
+        else if((!fleet||materialUI())&&x>=menuX&&x<menuX+244&&y>=menuY&&y<menuY+(expanded?(orbitPage?504:442):40)){
+            int offset=y-rowY;
+            if(offset<0)expanded=!expanded;
+            else if(orbitPage){
+                if(offset<360)toggle(offset/36);
+                else if(offset>=410&&offset<448)toggleAll();
+                else if(offset>=367&&offset<401&&x>=menuX+143)rotateSun(x<menuX+191?-15:15);
+            }
+            else if(offset<280)toggle(offset/40);
+            else if(offset>=334&&offset<374)toggleAll();
+            else if(materialUI()&&offset>=285&&offset<325)variant();
+            else if(offset>=287&&offset<321&&x>=menuX+143)rotateSun(x<menuX+191?-15:15);
+        }else if(y>=top&&y<bottom){
             sliding=split&&abs(x-divider)<19;
             rotating=!sliding;
         }
@@ -280,6 +689,27 @@ struct Viewer {
         if(e.type==SDL_QUIT)return false;
         if(e.type==SDL_KEYDOWN){
             int k=e.key.keysym.sym;
+            if(e.key.repeat&&k!=SDLK_MINUS&&k!=SDLK_PLUS&&k!=SDLK_EQUALS&&
+               k!=SDLK_KP_MINUS&&k!=SDLK_KP_PLUS&&k!=SDLK_UP&&k!=SDLK_DOWN&&
+               k!=SDLK_LEFT&&k!=SDLK_RIGHT)return true;
+            message.clear();
+            if(k==SDLK_o){originalOnly=!originalOnly;dirty=true;return true;}
+            if(originalOnly&&(k==SDLK_g||k==SDLK_d)){apply(k==SDLK_d);return true;}
+            if(originalOnly&&k!=SDLK_ESCAPE&&k!=SDLK_F12&&k!=SDLK_r&&k!=SDLK_l&&
+               k!=SDLK_TAB&&k!=SDLK_UP&&k!=SDLK_DOWN&&k!=SDLK_LEFT&&k!=SDLK_RIGHT)return true;
+            if(k==SDLK_v&&sabreModel())bowView();
+            if(k==SDLK_i&&sabreModel())switchShipPage(false);
+            if(k==SDLK_j&&sabreModel())switchShipPage(true);
+            if(k==SDLK_p&&profile())orbitPage=!orbitPage;
+            if(k==SDLK_h&&!fleet&&hasPack())changeMaterialPage();
+            if(k==SDLK_k&&materialUI())variant();
+            if(shipPage()||!fleet||materialUI()){
+                if(k==SDLK_e)expanded=!expanded;
+                if(k==SDLK_t)toggleAll();
+                if(k>=SDLK_F1&&k<=(shipPage()?SDLK_F4:orbitPage?SDLK_F10:SDLK_F7))toggle(k-SDLK_F1);
+                if(!fleet&&(k==SDLK_MINUS||k==SDLK_KP_MINUS))rotateSun(-15);
+                if(!fleet&&(k==SDLK_PLUS||k==SDLK_EQUALS||k==SDLK_KP_PLUS))rotateSun(15);
+            }
             if(k==SDLK_ESCAPE||k==SDLK_F12)return false;
             if(k>=SDLK_1&&k<=SDLK_4)mode=k-SDLK_1;
             if(k==SDLK_UP||k==SDLK_LEFT)select(fleet,index-1);
@@ -288,10 +718,10 @@ struct Viewer {
             if(k==SDLK_a)split=!split;
             if(k==SDLK_w)wire=!wire;
             if(k==SDLK_l)warm=!warm;
-            if(k==SDLK_c)clouds=!clouds;
+            if(k==SDLK_c&&!fleet&&!index)clouds=!clouds;
             if(k==SDLK_r)reset();
-            if(k==SDLK_g&&!fleet)save(mode);
-            if(k==SDLK_d&&!fleet)save(-1);
+            if(k==SDLK_g)apply(false);
+            if(k==SDLK_d)apply(true);
             dirty=true;
         }
         if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT)
@@ -323,6 +753,12 @@ void run(SDL_Window *win,const char *test){
     Canvas canvas(ctx);
     Viewer view(ctx.version);
     if(test){
+        for(auto &pack:view.library.pack)pack.mask=0;
+        view.originalOnly=view.profiles.moon.original=view.profiles.earth.original=false;
+        view.profiles.moon.preview=view.profiles.earth.preview={};
+        view.body.preview={};
+        view.lighting.preview={};
+        view.fx=0;view.clouds=true;view.angle=145;view.mode=3;
         auto key=[&](int k){
             SDL_Event e{};
             e.type=SDL_KEYDOWN;
@@ -373,6 +809,263 @@ void run(SDL_Window *win,const char *test){
         };
         auto raw=sample(0),linear=sample(1),cubic=sample(3);
         require(raw!=linear&&linear!=cubic&&sample(0)==raw);
+        // Read only the globe, excluding the controls and the divider.
+        auto globePixels=[&](bool leftOnly=false){
+            view.draw(canvas);
+            int w=leftOnly?288:580;
+            std::vector<unsigned> pixels(w*560);
+            glReadPixels(cx-290,H-cy-280,w,560,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+            return pixels;
+        };
+        view.select(false,1);view.materialPage=false;
+        key(SDLK_a);key(SDLK_4);
+        auto base=globePixels();
+        for(unsigned i=0;i<std::size(planet::modules);++i){
+            key(SDLK_F1+i);
+            require(view.fx==planet::modules[i].bit);
+            auto pixels=globePixels();
+            size_t changed=0;
+            for(size_t j=0;j<base.size();++j)changed+=base[j]!=pixels[j];
+            fprintf(stderr,"%s: %zu changed pixels\n",planet::modules[i].key,changed);
+            require(changed>10);
+            view.click(Viewer::menuX+80,Viewer::rowY+40*i+10);
+            require(!view.fx&&globePixels()==base);
+        }
+        // The outer shell must never tint the center of the solid disk.
+        key(SDLK_F2);
+        auto air=globePixels();
+        for(int y=265;y<295;++y)for(int x=275;x<305;++x){
+            int i=y*580+x;
+            require(int(air[i]&255)-int(base[i]&255)<10);
+        }
+        key(SDLK_F2);
+        key(SDLK_t);require(view.fx==planet::all);
+        auto combined=globePixels();
+        capture(ctx,prefix+"-earth.png");
+        view.seconds=10;
+        require(globePixels()!=combined);
+        view.seconds=0;
+        key(SDLK_MINUS);require(view.angle==130&&globePixels()!=combined);
+        key(SDLK_PLUS);require(view.angle==145&&globePixels()==combined);
+        for(size_t i=0;i<std::size(worlds);i++){
+            view.select(false,i);
+            view.draw(canvas);
+        }
+        view.select(false,0);view.materialPage=false;
+        key(SDLK_t);key(SDLK_a);
+        auto original=globePixels(true);
+        key(SDLK_t);key(SDLK_c);
+        require(globePixels(true)==original);
+        capture(ctx,prefix+"-effects.png");
+        key(SDLK_TAB);
+        auto ship=globePixels();
+        view.fx=0;
+        require(globePixels()==ship);
+        for(int slot=0;slot<hd::Count;slot++){
+            view.select(slot==hd::Sabre,slot==hd::Earth?1:0);
+            if(view.subject.replaced){
+                fprintf(stderr,"External PNG overrides %s, skipping material check\n",hd::names[slot]);
+                continue;
+            }
+            require(view.materialUI()&&view.slot==slot);
+            auto &pack=view.library.pack[slot];
+            pack.mask=0;
+            if(slot!=hd::Sabre){
+                key(SDLK_h);require(!view.materialUI());
+                key(SDLK_h);require(view.materialUI());
+            }
+            view.split=false;view.clouds=true;
+            auto baseline=globePixels();
+            if(slot==hd::Moon)capture(ctx,prefix+"-badland-moon-base.png");
+            for(unsigned row=0;row<std::size(hd::files);row++){
+                key(SDLK_F1+row);
+                auto sample=globePixels();
+                size_t changed=0;
+                for(size_t i=0;i<sample.size();i++)changed+=sample[i]!=baseline[i];
+                fprintf(stderr,"%s %s: %zu changed pixels\n",hd::names[slot],hd::files[row],changed);
+                require(pack.mask==(1u<<row)&&changed>10);
+                view.click(Viewer::menuX+80,Viewer::rowY+40*row+10);
+                require(pack.mask==0&&globePixels()==baseline);
+            }
+            key(SDLK_a);
+            auto left=globePixels(true);
+            key(SDLK_t);require(pack.mask==hd::all&&globePixels(true)==left);
+            auto hdPixels=globePixels();
+            std::string path=prefix+"-"+hd::names[slot];
+            capture(ctx,path+"-hd.png");
+            if(pack.available4K){
+                key(SDLK_k);
+                require((pack.mask&hd::fourK)&&globePixels(true)==left&&globePixels()!=hdPixels);
+                capture(ctx,path+"-4k.png");
+                if(slot==hd::Moon){
+                    auto cloudy=globePixels();
+                    if(pack.useClouds4K()&&!view.cloud.replaced){
+                        unsigned cloudTexture=pack.clouds4K;
+                        pack.clouds4K=0;
+                        require(globePixels()!=cloudy&&globePixels(true)==left);
+                        pack.clouds4K=cloudTexture;
+                    }
+                    key(SDLK_c);
+                    require(globePixels()!=cloudy&&globePixels(true)==left);
+                    capture(ctx,path+"-surface.png");
+                    key(SDLK_c);
+                    require(globePixels()==cloudy);
+                }
+                key(SDLK_a);key(SDLK_e);view.zoom=1.45f;
+                view.draw(canvas);capture(ctx,path+"-4k-close.png");
+                key(SDLK_k);view.draw(canvas);capture(ctx,path+"-hd-close.png");
+                key(SDLK_e);key(SDLK_r);key(SDLK_a);
+                require(globePixels()==hdPixels);
+            }
+            key(SDLK_t);require(!pack.mask);
+        }
+        for(int i=0;i<2;i++){
+            view.select(false,i);
+            view.split=false;view.fx=0;view.seconds=0;view.clouds=true;
+            view.orbitPage=false;key(SDLK_p);require(view.orbitPage);
+            key(SDLK_o);auto archiveOnly=globePixels();
+            key(SDLK_o);auto baseline=globePixels();
+            for(int row=0;row<10;row++){
+                key(SDLK_F1+row);
+                unsigned bit=orbit::available(ctx.version)&(1u<<row);
+                require(view.orbitSettings().mask==bit);
+                auto pixels=globePixels();
+                size_t changed=0;
+                for(size_t j=0;j<pixels.size();j++)changed+=pixels[j]!=baseline[j];
+                fprintf(stderr,"Orbit %d %s: %zu changed pixels\n",view.item().group,orbit::keys[row],changed);
+                require(bit?changed>10:changed==0);
+                key(SDLK_F1+row);
+                require(globePixels()==baseline);
+            }
+            key(SDLK_a);auto leftSide=globePixels(true);
+            key(SDLK_t);
+            require(view.orbitSettings().mask==orbit::available(ctx.version)&&globePixels(true)==leftSide);
+            auto first=globePixels();
+            view.seconds=2;require(first!=globePixels());
+            view.seconds=0;key(SDLK_MINUS);
+            require(view.orbitSettings().angle==130&&globePixels()!=first);
+            key(SDLK_PLUS);require(globePixels()==first);
+            if(view.hasPack()){
+                auto &pack=view.library.pack[view.slot];
+                pack.mask=hd::all;
+                if(pack.available4K&&pack.load4K(view.slot))pack.mask|=hd::fourK;
+            }
+            view.dirty=true;
+            require(globePixels(true)==leftSide);
+            std::string path=prefix+(i?"-earth":"-badland-moon")+"-orbit";
+            capture(ctx,path+".png");
+            key(SDLK_o);require(globePixels()==archiveOnly);
+            capture(ctx,path+"-original.png");
+            key(SDLK_o);key(SDLK_a);key(SDLK_e);view.draw(canvas);capture(ctx,path+"-full.png");
+            key(SDLK_e);
+            // Keep a second comparison with the same archive color and cloud
+            // shell on both sides, without the artistic eclipse and dust.
+            if(view.hasPack())view.library.pack[view.slot].mask=0;
+            view.profile()->preview.mask=1|2|8|32;
+            view.split=true;view.dirty=true;view.draw(canvas);
+            capture(ctx,path+"-surface.png");
+            key(SDLK_p);require(!view.orbitPage);
+        }
+        view.select(false,2);key(SDLK_p);require(!view.orbitPage&&!view.orbitSettings().mask);
+        view.select(true,0);
+        key(SDLK_i);require(view.lightPage);
+        key(SDLK_v);
+        view.split=false;view.seconds=.24f;
+        auto &lights=view.lighting.preview;
+        auto &pack=view.library.pack[hd::Sabre];
+        pack.mask=0;
+        auto plain=globePixels();
+        for(int i=0;i<4;i++){
+            key(SDLK_F1+i);
+            auto pixels=globePixels();
+            size_t changed=0;
+            for(size_t j=0;j<pixels.size();j++)changed+=pixels[j]!=plain[j];
+            fprintf(stderr,"Sabre %s: %zu changed pixels\n",sabre::keys[i],changed);
+            require(lights.mask==(1u<<i)&&changed>10);
+            if(i<2){
+                view.seconds=1.8f;require(globePixels()!=pixels);
+                view.seconds=.24f;
+            }
+            view.click(Viewer::menuX+80,Viewer::rowY+Viewer::lightRow*i+10);
+            require(!lights.mask&&globePixels()==plain);
+        }
+        if(view.hasPack()){
+            pack.mask=hd::all;
+            if(pack.available4K&&pack.load4K(hd::Sabre))pack.mask|=hd::fourK;
+        }
+        view.dirty=true;
+        auto before=globePixels();
+        capture(ctx,prefix+"-sabre-before.png");
+        key(SDLK_o);auto stock=globePixels();key(SDLK_o);
+        key(SDLK_a);auto leftShip=globePixels(true);
+        key(SDLK_t);require(lights.mask==sabre::all&&globePixels(true)==leftShip);
+        key(SDLK_o);require(globePixels()==stock);key(SDLK_o);
+        key(SDLK_a);
+        auto after=globePixels();
+        require(after!=before);
+        capture(ctx,prefix+"-sabre-lights.png");
+        key(SDLK_F4);require(globePixels()!=after);key(SDLK_F4);
+        view.click(Viewer::menuX+174,Viewer::rowY+52);
+        require(lights.percent[0]==90&&globePixels()!=after);
+        view.click(Viewer::menuX+211,Viewer::rowY+52);
+        require(lights.percent[0]==100&&globePixels()==after);
+        key(SDLK_e);view.zoom=1.5f;view.draw(canvas);
+        capture(ctx,prefix+"-sabre-lights-close.png");
+        key(SDLK_e);key(SDLK_v);key(SDLK_t);require(globePixels()==before);
+        view.click(left+360,42);require(!view.lightPage);
+        key(SDLK_i);key(SDLK_t);key(SDLK_DOWN);
+        require(!view.lightPage);
+        auto defiant=globePixels();
+        lights={};key(SDLK_i);
+        require(!view.lightPage&&globePixels()==defiant);
+        view.select(true,0);
+        key(SDLK_j);key(SDLK_v);require(view.hullPage);
+        view.split=false;
+        auto &body=view.body.preview;
+        pack.mask=0;
+        auto stockHull=globePixels();
+        for(int i=0;i<4;i++){
+            key(SDLK_F1+i);
+            auto pixels=globePixels();
+            size_t changed=0;
+            for(size_t j=0;j<pixels.size();j++)changed+=pixels[j]!=stockHull[j];
+            fprintf(stderr,"Sabre hull %s: %zu changed pixels\n",hull::keys[i],changed);
+            require(body.mask==(1u<<i)&&changed>10);
+            require(view.previewTriangles==(i?392u:6272u));
+            key(SDLK_F1+i);
+            require(globePixels()==stockHull);
+        }
+        if(view.hasPack()){
+            pack.mask=hd::all;
+            if(pack.available4K&&pack.load4K(hd::Sabre))pack.mask|=hd::fourK;
+        }
+        lights.mask=sabre::all;
+        view.dirty=true;
+        auto baseHull=globePixels();
+        capture(ctx,prefix+"-hull-before.png");
+        key(SDLK_o);auto archiveHull=globePixels();key(SDLK_o);
+        key(SDLK_a);auto leftHull=globePixels(true);
+        key(SDLK_t);
+        require(body.mask==15&&globePixels(true)==leftHull);
+        key(SDLK_w);view.draw(canvas);capture(ctx,prefix+"-hull-wire.png");key(SDLK_w);
+        key(SDLK_o);require(globePixels()==archiveHull);key(SDLK_o);
+        key(SDLK_a);
+        auto mediumHull=globePixels();
+        require(mediumHull!=baseHull);
+        capture(ctx,prefix+"-hull.png");
+        view.click(Viewer::menuX+176,Viewer::rowY+50);
+        require(globePixels()!=mediumHull&&view.previewTriangles==1568);
+        view.click(Viewer::menuX+214,Viewer::rowY+50);
+        require(globePixels()==mediumHull);
+        view.click(Viewer::menuX+214,Viewer::rowY+50);
+        require(globePixels()!=mediumHull&&view.previewTriangles==25088);
+        key(SDLK_e);view.zoom=1.5f;view.draw(canvas);capture(ctx,prefix+"-hull-close.png");
+        view.zoom=.75f;view.yaw=-.81f;view.pitch=.31f;view.panX=-31;view.panY=21;
+        view.draw(canvas);require(view.previewTriangles==25088);
+        key(SDLK_e);key(SDLK_v);key(SDLK_t);require(globePixels()==baseHull);
+        view.click(left+515,43);require(!view.hullPage);
+        key(SDLK_j);key(SDLK_t);key(SDLK_DOWN);
+        require(!view.hullPage&&globePixels()==defiant);
         fprintf(stderr,"OpenGL %d: rendered %zu worlds and %zu fleet models\n",ctx.version,std::size(worlds),std::size(ships));
         return;
     }
@@ -381,10 +1074,13 @@ void run(SDL_Window *win,const char *test){
     for(;;){
         SDL_GL_GetDrawableSize(win,&view.width,&view.height);
         if(view.width>0&&view.height>0){
+            view.seconds=SDL_GetTicks()*.001f;
             view.draw(canvas);
             SDL_GL_SwapWindow(win);
         }
-        if(!SDL_WaitEvent(&event))break;
+        if(view.animateShip()||(!view.originalOnly&&!view.fleet&&((view.orbitSettings().mask&(4|16|64|256))||(view.fx&planet::Clouds)||(view.slot==hd::Earth&&(view.library.pack[view.slot].mask&8))))){
+            if(!SDL_WaitEventTimeout(&event,25))continue;
+        }else if(!SDL_WaitEvent(&event))break;
         do{
             if(!view.handle(event))return;
         }while(SDL_PollEvent(&event));
@@ -392,6 +1088,11 @@ void run(SDL_Window *win,const char *test){
 }
 }
 int main(int argc,char **argv){
+    try{hd::bake();}catch(const std::exception &e){
+        fprintf(stderr,"HD bake: %s\n",e.what());
+        if(argc==2&&!strcmp(argv[1],"--bake-materials"))return 1;
+    }
+    if(argc==2&&!strcmp(argv[1],"--bake-materials"))return 0;
     if(SDL_Init(SDL_INIT_VIDEO))return 1;
     const char *test=argc==3&&!strcmp(argv[1],"--check")?argv[2]:nullptr;
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);

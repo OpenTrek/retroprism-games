@@ -8,14 +8,50 @@ namespace planet {
 constexpr unsigned modes[]={0,retro::gl::Linear,retro::gl::Mipmapped,retro::gl::Cubic};
 constexpr const char *names[]={"original","bilinear","trilinear","bicubic"};
 constexpr const char *file="planet-filter.conf";
-inline int load(){
-    std::string value;
-    std::ifstream(file)>>value;
-    for(int i=0;i<4;i++)if(value==names[i])return i;
-    return -1; // Use the regular F1 settings.
+enum Effect : unsigned {
+    Sun=1, Air=2, Clouds=4, Ocean=8, Relief=16, Detail=32, Smooth=64
+};
+struct Module {unsigned bit;const char *key,*label;};
+constexpr Module modules[]={
+    {Sun,"sun","Luz solar"},{Air,"air","Atmósfera"},{Clouds,"volume","Nubes 3D"},
+    {Ocean,"ocean","Reflejo del agua"},{Relief,"relief","Desplazamiento"},
+    {Detail,"detail","Detalle de suelo"},{Smooth,"smooth","Subdivisión"}
+};
+constexpr unsigned all=127;
+struct Settings {
+    int mode=-1;
+    unsigned effects=0;
+    int angle=145;
+    bool cloudLayer=true;
+    bool operator==(const Settings &other)const{
+        return mode==other.mode&&effects==other.effects&&angle==other.angle&&cloudLayer==other.cloudLayer;
+    }
+    std::string serialize()const{
+        if(mode<0)return cloudLayer?"default\n":"default\ncloud-layer 0\n";
+        std::string out=std::string(names[mode])+"\n";
+        for(auto m:modules)out+=std::string(m.key)+" "+((effects&m.bit)?"1\n":"0\n");
+        return out+"angle "+std::to_string(angle)+"\ncloud-layer "+(cloudLayer?"1\n":"0\n");
+    }
+};
+inline Settings load(){
+    // The first token remains compatible with the original filter-only file.
+    std::ifstream input(file);
+    std::string key;
+    Settings s;
+    input>>key;
+    for(int i=0;i<4;i++)if(key==names[i])s.mode=i;
+    if(s.mode<0&&key!="default")return {};
+    int value;
+    while(input>>key>>value){
+        if(key=="cloud-layer")s.cloudLayer=value!=0;
+        if(s.mode<0)continue;
+        if(key=="angle"&&value>=0&&value<360)s.angle=value;
+        for(auto m:modules)if(key==m.key&&value==1)s.effects|=m.bit;
+    }
+    return s;
 }
 // Original RGBA8 keys from the USA 1.01 catalog, before texture mods.
-inline bool matches(const std::string &key){
+inline int group(const std::string &key){
     static constexpr std::string_view keys[]={
         "256x256-d3dea8d142aee72d9a0e6ab9b736dfc26a3e42da43a4f69ae59761712cd06abf", // 106
         "256x256-0ef571aac77dd532eb085429114c4f36afd5aa007244cbd00c8efd4bfc055511", // 102
@@ -33,7 +69,9 @@ inline bool matches(const std::string &key){
         "256x256-fd773cc819060a158abc656654a93f1bd8aa1c1e2b860a505b47a682d8277df3", // 130
         "256x256-da96f57947dcbf4e6b418f6957757d18cb41d6dc200f46cb059bc51bdb7b0f26", // 126
     };
-    for(auto k:keys)if(k==key)return true;
-    return false;
+    constexpr int groups[]={106,102,103,104,105,134,133,114,111,112,113,127,129,130,126};
+    static_assert(std::size(keys)==std::size(groups));
+    for(size_t i=0;i<std::size(keys);++i)if(keys[i]==key)return groups[i];
+    return 0;
 }
 }
