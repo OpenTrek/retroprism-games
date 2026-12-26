@@ -50,7 +50,13 @@ struct Face {
     float u[3],v[3],area;
 };
 struct Lamp {Vec position,energy;};
-struct Edge {int faces=0;Vec normals{};bool sharp=false;};
+struct Edge {
+    int faces=0;
+    Vec normals{};
+    bool sharp=false;
+    float minHeight=INFINITY;
+};
+struct Corner {int face;float angle;};
 using EdgeKey=std::pair<int,int>;
 EdgeKey edge(int a,int b){return {std::min(a,b),std::max(a,b)};}
 
@@ -130,7 +136,8 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
     std::vector<Face> faces;
     std::map<std::array<float,3>,int> ids;
     std::map<EdgeKey,Edge> edges;
-    std::vector<std::vector<int>> adjacent;
+    std::vector<std::vector<Corner>> adjacent;
+    Vec low{INFINITY,INFINITY,INFINITY},high{-INFINITY,-INFINITY,-INFINITY};
     for(auto &part:model.parts){
         if(part.image>=model.images.size()||part.triangles.size()%3)return {};
         for(size_t i=0;i<part.triangles.size();i+=3){
@@ -141,7 +148,8 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
                 auto entry=ids.emplace(std::array<float,3>{v.x,v.y,v.z},int(ids.size()));
                 if(entry.second)adjacent.emplace_back();
                 f.id[k]=entry.first->second;
-                adjacent[f.id[k]].push_back(int(faces.size()));
+                low={std::min(low.x,v.x),std::min(low.y,v.y),std::min(low.z,v.z)};
+                high={std::max(high.x,v.x),std::max(high.y,v.y),std::max(high.z,v.z)};
             }
             // The archive uses clockwise front faces.
             Vec cross=(f.p[2]-f.p[0]).cross(f.p[1]-f.p[0]);
@@ -149,7 +157,12 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
             f.area=.5f*cross.length();
             f.center=(f.p[0]+f.p[1]+f.p[2])*(1.f/3);
             for(int k=0;k<3;k++){
+                // Weight by the corner angle so splitting a flat panel into
+                // several triangles does not pull the normal toward that panel.
+                Vec a=f.p[(k+1)%3]-f.p[k],b=f.p[(k+2)%3]-f.p[k];
+                if(f.area>0)adjacent[f.id[k]].push_back({int(faces.size()),std::atan2(2*f.area,a.dot(b))});
                 auto &e=edges[edge(f.id[k],f.id[(k+1)%3])];
+                e.minHeight=std::min(e.minHeight,2*f.area/std::max(1e-7f,a.length()));
                 if(e.faces&&e.normals.dot(f.normal)<.5f)e.sharp=true;
                 e.normals=e.normals+f.normal;
                 ++e.faces;
@@ -159,29 +172,28 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
     }
     for(auto &image:model.images)if(image.w!=image.h||(image.w!=256&&image.w!=128))return {};
     auto lights=emitters(faces,model);
+    // Match the Sabre's maximum bend (2.8 units across a 365.5-unit hull)
+    // in model space. A narrow panel on either side limits the shared bend.
+    Vec span=high-low;
+    float maxBend=std::max({span.x,span.y,span.z})*(2.8f/365.5f);
+    auto normal=[&](int id,Vec axis,float threshold){
+        Vec sum{};
+        for(auto corner:adjacent[id]){
+            Vec n=faces[corner.face].normal;
+            if(axis.dot(n)>threshold)sum=sum+n*corner.angle;
+        }
+        return sum.unit();
+    };
     // Use one shared bend per welded edge, independent of UV and draw order.
     // Open, non-manifold and hard edges stay straight.
     for(auto &f:faces)for(int k=0;k<3;k++){
-        Vec smooth{};
-        for(int index:adjacent[f.id[k]]){
-            auto &face=faces[index];
-            if(face.normal.dot(f.normal)>.5f)smooth=smooth+face.normal;
-        }
-        f.n[k]=smooth.unit();
+        f.n[k]=normal(f.id[k],f.normal,.5f);
         int j=(k+1)%3;
         auto &e=edges.at(edge(f.id[k],f.id[j]));
         if(e.faces!=2||e.sharp)continue;
         Vec mid=e.normals.unit(),dir=f.p[j]-f.p[k];
-        auto normal=[&](int id){
-            Vec sum{};
-            for(int index:adjacent[id]){
-                auto n=faces[index].normal;
-                if(mid.dot(n)>.64f)sum=sum+n;
-            }
-            return sum.unit();
-        };
-        float h=dir.dot(normal(f.id[j])-normal(f.id[k]))*.125f;
-        float limit=std::min(2.8f,.068f*dir.length());
+        float h=dir.dot(normal(f.id[j],mid,.64f)-normal(f.id[k],mid,.64f))*.125f;
+        float limit=std::min({maxBend,.068f*dir.length(),.18f*e.minHeight});
         f.bend[k]=mid*std::clamp(h,-limit,limit);
     }
     int steps=1<<std::clamp(level,0,3);

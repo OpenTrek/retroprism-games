@@ -253,9 +253,17 @@ struct Viewer {
     hull::Profile body;
     std::unique_ptr<hull::Model> ship;
     bool lightPage=false,hullPage=false;
+    bool compareHulls=false,showEdges=true;
+    void compareFleet(){
+        compareHulls=hullPage=split=true;
+        lightPage=damagePage=false;
+        body.preview.mask|=3; // Subdivision and smooth normals, using this model's level.
+        divider=cx;
+        dirty=true;
+    }
     bool shipPage()const{return lightPage||hullPage;}
     void switchShipPage(bool geometry){
-        damagePage=false;
+        compareHulls=damagePage=false;
         if(geometry){hullPage=!hullPage;lightPage=false;}
         else{lightPage=!lightPage;hullPage=false;}
     }
@@ -268,7 +276,7 @@ struct Viewer {
     bool animateShip()const{
         if(showingDamage())return !wire&&damageView.active()&&
             (damageView.effects&(damage::Heat|damage::Sparks));
-        return hdShip()&&!originalOnly&&!wire&&(lighting.preview.mask&3);
+        return hdShip()&&!compareHulls&&!originalOnly&&!wire&&(lighting.preview.mask&3);
     }
     std::unique_ptr<PostProcess> glow;
     int glowWidth=0,glowHeight=0;
@@ -413,6 +421,8 @@ struct Viewer {
         }
         if(slot>=0&&!materialPage)fprintf(stderr,"Material unavailable: %s\n",hd::names[slot]);
         message.clear();reset();
+        if(compareHulls&&hdShip())compareFleet();
+        else compareHulls=false;
     }
     Viewer(int gl,bool checking):checkMode(checking),version(gl){
         clouds=saved.cloudLayer;
@@ -447,7 +457,7 @@ struct Viewer {
     }
     void toggleDamage(){
         damagePage=!damagePage;
-        lightPage=hullPage=false;
+        compareHulls=lightPage=hullPage=false;
         if(damagePage)reloadDamage();
         dirty=true;
     }
@@ -614,8 +624,10 @@ struct Viewer {
             const int y=rowY+40*row++;
             bool enabled=hdPage?(library.pack[slot].mask&(1u<<(row-1))):(fx&m.bit);
             const char *label=hdPage?hd::labels[row-1]:m.label;
-            if(hdPage&&slot==hd::Earth&&row==4)label="Océano / Fresnel";
-            if(hdPage&&slot==hd::Moon&&row==4)label="Brillo mineral";
+            if(hdPage&&hd::oceanWorld(slot)&&row==4)label="Océano / Fresnel";
+            if(hdPage&&!fleet&&!hd::oceanWorld(slot)&&row==4)label="Brillo mineral";
+            if(hdPage&&(hd::gasWorld(slot)||slot==hd::Storm)&&row==4)label="Reflejo de nubes";
+            if(hdPage&&slot==hd::Storm&&row==7)label="Plasma";
             if(hdPage&&slot==hd::Moon&&row==7)label="Grietas térmicas";
             t.box(x+8,y,228,37,enabled?0x163344:slate);
             t.text(x+16,y+24,"F"+std::to_string(row),13,enabled?cyan:muted,true);
@@ -793,6 +805,10 @@ struct Viewer {
         t.text(24,876,"R   Restablecer     W   Malla",15,muted,true);
         t.box(18,710,260,36,originalOnly?gold:slate);
         t.text(29,734,originalOnly?"O   Volver a la vista previa":"O   Ver original completo",15,originalOnly?ink:white,true);
+        if(hdShip()&&!originalOnly&&!damagePage){
+            t.box(left+22,199,216,36,compareHulls?0x193348:slate,.96);
+            t.text(left+36,223,compareHulls?(showEdges?"W   Ocultar aristas":"W   Mostrar aristas"):"M   Comparar cascos",15,cyan,true);
+        }
         if(split&&!originalOnly){
             t.box(divider,top,1,bottom-top,white,.72);
             t.box(divider-15,723,31,30,0x183752);
@@ -802,6 +818,7 @@ struct Viewer {
             t.box(W-169,728,145,34,ink,.92);std::string label=labels[mode];
             if(hasPack()&&(library.pack[slot].mask&1))
                 label=library.pack[slot].mask&hd::scaled?"Color 2K":library.pack[slot].mask&hd::fourK?"Color 4K":"Color HD";
+            if(compareHulls)label=body.preview.level()?"Casco ×"+std::to_string(1u<<(2*body.preview.level())):"Casco ×1";
             if(damagePage)label=damageView.effects?"Daño HD":"Sin efectos";
             t.text(W-154,751,"B   "+label,15,cyan,true);
         }
@@ -948,11 +965,13 @@ struct Viewer {
         if(!atmosphere)previewTriangles=refined?ship->mesh.triangles():enhanced.triangles();
         canvas.begin(points.data(),points.size(),W,H);
         bool damaged=showingDamage()&&!wire&&damageView.active();
-        bool lit=!damagePage&&hdShip()&&!wire&&lighting.preview.mask;
+        // Isolate mesh changes. Both sides sample the same material and filter.
+        // Dedicated ship lights and their bloom stay out of this comparison.
+        bool lit=!damagePage&&!compareHulls&&hdShip()&&!wire&&lighting.preview.mask;
         auto pass=[&](int x0,int x1,int filter,bool preview){
             glScissor(sx(x0),height-sy(bottom),sx(x1)-sx(x0),sy(bottom)-sy(top));
             auto bindSheet=[&](unsigned image){
-                if(!preview||!fleet)return;
+                if(!fleet||(!preview&&!compareHulls))return;
                 if(lit)canvas.shipLights(lighting.preview.levels(),seconds,item().group,library.pack[slot+image].lamps);
                 if(!pack)return;
                 auto &sheet=library.pack[slot+image];
@@ -985,7 +1004,8 @@ struct Viewer {
             }
         };
         if(originalOnly){pass(left,W,0,false);return;}
-        if(split)pass(left,divider,0,false);
+        if(compareHulls&&showEdges)canvas.meshOverlay(true);
+        if(split)pass(left,divider,compareHulls?mode:0,false);
         bool bloom=(lit&&(lighting.preview.mask&8))||(damaged&&(damageView.effects&damage::Heat));
         if(bloom){
             if(!glow||glowWidth!=width||glowHeight!=height){
@@ -1008,6 +1028,7 @@ struct Viewer {
             if(damageView.effects&damage::Sparks)
                 damageView.sparks(canvas,turn,cx+panX,cy+panY,radius,seconds);
         }
+        if(compareHulls&&showEdges)canvas.meshOverlay(false);
         if(pack||highCloud)canvas.endMaterial();
         if(lit)canvas.shipLights({},0);
         if(bloom)glow->finish(0,false,false,sx(split?divider:left));
@@ -1034,7 +1055,7 @@ struct Viewer {
     }
     void drawModel(Canvas &canvas){
         glEnable(GL_SCISSOR_TEST);
-        if(wire&&!originalOnly)glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
+        if(wire&&!compareHulls&&!originalOnly)glPolygonMode(GL_FRONT_AND_BACK,GL_LINE);
         object(canvas,showingDamage()?damageView.ship:subject,false);
         if(!fleet&&!index&&(originalOnly||clouds||split)&&(!wire||originalOnly))object(canvas,cloud,true);
         glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);
@@ -1062,6 +1083,10 @@ struct Viewer {
             else if(col>=613&&col<797)split=!split;
             else if(col>=815)apply(damagePage);
         }else if(x>=W-224&&y>=149&&y<187)warm=!warm;
+        else if(hdShip()&&!damagePage&&x>=left+22&&x<left+238&&y>=199&&y<235){
+            if(compareHulls)showEdges=!showEdges;
+            else compareFleet();
+        }
         else if(fleet&&x>=W-224&&x<W-24&&y>=99&&y<137)toggleDamage();
         else if(!fleet&&!index&&x>=W-268&&y>=99&&y<137)clouds=!clouds;
         else if(profile()&&x>=left+560&&x<left+788&&y>=21&&y<59)orbitPage=!orbitPage;
@@ -1149,6 +1174,10 @@ struct Viewer {
             if(k==SDLK_v&&hdShip())bowView();
             if(k==SDLK_i&&hdShip())switchShipPage(false);
             if(k==SDLK_j&&hdShip())switchShipPage(true);
+            if(k==SDLK_m&&hdShip()){
+                if(compareHulls)switchShipPage(true);
+                else compareFleet();
+            }
             if(k==SDLK_p&&profile())orbitPage=!orbitPage;
             if(k==SDLK_h&&!fleet&&hasPack())changeMaterialPage();
             if((k==SDLK_k||k==SDLK_u)&&materialUI())variant(k==SDLK_k?hd::fourK:hd::scaled);
@@ -1165,7 +1194,10 @@ struct Viewer {
             if(k==SDLK_DOWN||k==SDLK_RIGHT)select(fleet,index+1);
             if(k==SDLK_TAB)select(!fleet,0);
             if(k==SDLK_a)split=!split;
-            if(k==SDLK_w)wire=!wire;
+            if(k==SDLK_w){
+                if(compareHulls)showEdges=!showEdges;
+                else wire=!wire;
+            }
             if(k==SDLK_l)warm=!warm;
             if(k==SDLK_c&&!fleet&&!index)clouds=!clouds;
             if(k==SDLK_r)reset();
@@ -1365,6 +1397,23 @@ void run(SDL_Window *win,const char *test,const char *scene){
         for(size_t i=0;i<std::size(worlds);i++){
             view.select(false,i);
             view.draw(canvas);
+            if(view.subject.replaced||view.slot<hd::Luna)continue;
+            require(view.materialUI()&&!hd::ship(view.slot));
+            auto &pack=view.library.pack[view.slot];
+            const auto savedMask=pack.mask;
+            pack.mask=0;
+            const auto local=globePixels();
+            key(SDLK_t);
+            require(pack.mask==hd::all&&globePixels()!=local);
+            if(pack.available4K){
+                key(SDLK_k);
+                require(pack.colorSize()==4096&&(pack.mask&hd::fourK));
+                view.draw(canvas);
+                key(SDLK_u);
+                require(pack.colorSize()==2048&&(pack.mask&hd::scaled));
+                view.draw(canvas);
+            }
+            pack.mask=savedMask;
         }
         view.select(false,0);view.materialPage=false;
         key(SDLK_t);key(SDLK_a);
@@ -1600,6 +1649,24 @@ void run(SDL_Window *win,const char *test,const char *scene){
         view.click(left+515,43);require(!view.hullPage);
         key(SDLK_j);key(SDLK_t);view.select(true,4);
         require(!view.hullPage&&globePixels()==galaxy);
+        // M follows fleet selection. Its left half keeps the same color map,
+        // filtering and camera as B while changing only the hull on B.
+        key(SDLK_m);
+        require(view.hullPage&&view.compareHulls&&view.split&&view.showEdges);
+        key(SDLK_DOWN);
+        require(view.compareHulls&&view.hullPage&&view.body.preview.mask==3);
+        auto &comparison=view.library.pack[view.slot];
+        comparison.mask=1;
+        auto grid=globePixels();
+        key(SDLK_w);
+        require(!view.showEdges&&globePixels()!=grid);
+        auto reference=globePixels(true);
+        key(SDLK_F1);key(SDLK_F2);
+        // Exclude the divider drawn by the split-view interface.
+        require(!view.body.preview.mask&&globePixels(true)==reference);
+        key(SDLK_a);require(!view.split&&globePixels(true)==reference);
+        key(SDLK_w);key(SDLK_m);
+        require(!view.compareHulls&&!view.hullPage&&comparison.mask==1);
         for(int number=1;number<int(std::size(ships));++number){
             view.select(true,number);view.split=false;view.pitch=.8f;
             require(view.hdShip()&&view.hasPack());
@@ -1608,6 +1675,8 @@ void run(SDL_Window *win,const char *test,const char *scene){
                 require(std::cos(view.yaw)>0);
                 view.reset();view.pitch=.8f;
             }
+            unsigned originalTriangles=0;
+            for(auto &part:view.subject.model.parts)originalTriangles+=part.triangles.size()/3;
             auto &material=view.library.pack[view.slot];
             material.mask=0;
             require(view.lighting.preview==sabre::Settings{}&&view.body.preview==hull::Settings{});
@@ -1621,7 +1690,7 @@ void run(SDL_Window *win,const char *test,const char *scene){
                 key(SDLK_i);key(SDLK_t);require(view.lightPage&&globePixels()!=shaded);
                 key(SDLK_j);key(SDLK_t);require(view.hullPage);
                 view.draw(canvas);
-                require(view.previewTriangles>0);
+                require(view.previewTriangles==originalTriangles*16);
                 fprintf(stderr,"Fleet %s %u refined triangles\n",view.item().label,unsigned(view.previewTriangles));
                 key(SDLK_a);require(view.split);
                 view.draw(canvas);
@@ -1639,7 +1708,7 @@ void run(SDL_Window *win,const char *test,const char *scene){
             key(SDLK_j);key(SDLK_t);require(view.hullPage);
             view.draw(canvas);
             fprintf(stderr,"Fleet %s %u refined triangles\n",view.item().label,unsigned(view.previewTriangles));
-            require(view.previewTriangles>0);
+            require(view.previewTriangles==originalTriangles*16);
             capture(ctx,prefix+"-"+hd::names[view.slot]+"-fleet.png");
         }
         // Damage is a viewer-only mode. Both halves share the same damage
@@ -1762,7 +1831,7 @@ void run(SDL_Window *win,const char *test,const char *scene){
         }
         bool animatePlanet=!view.originalOnly&&!view.fleet&&
             ((view.orbitSettings().mask&(4|16|64|256))||(view.fx&planet::Clouds)||
-             (view.slot==hd::Earth&&(view.library.pack[view.slot].mask&8)));
+             (hd::oceanWorld(view.slot)&&(view.library.pack[view.slot].mask&8)));
         if(view.fxPage?!view.paused:(view.animateShip()||animatePlanet)){
             if(!SDL_WaitEventTimeout(&event,25))continue;
         }else if(!SDL_WaitEvent(&event))break;

@@ -62,14 +62,14 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
             float grain=noise(x,y)-.5f;
             float fine=field(x,y,4)-.5f,mid=field(x,y,16)-.5f;
             float h,variation;
-            if(slot==Earth){
+            if(oceanWorld(slot)){
                 float ocean=ramp(.025f,.18f,b-r)*(1-ramp(.33f,.74f,g));
                 float cloud=ramp(.40f,.82f,std::min(r,g));
                 float land=(1-ocean)*(1-cloud);
                 variation=(.29f*fine+.17f*mid+.10f*grain)*(1-.82f*ocean);
                 h=.26f+land*(.12f+.42f*l+.12f*mid+.075f*fine+.024f*grain);
                 rough[i]=byte(.85f-.68f*ocean+.08f*fine);
-                // Dielectric ocean mask replaces the metallic channel for Earth.
+                // Ocean worlds use the metallic channel as a dielectric water mask.
                 metal[i]=byte(ocean);
                 float cluster=ramp(.54f,.85f,field(x,y,32));
                 float city=land*cluster*ramp(.82f,.98f,noise(x/2,y/2))*ramp(.07f,.21f,g);
@@ -88,6 +88,26 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                 float crack=1-ramp(.008f,.054f,std::abs(fine+.27f*mid));
                 float heat=crack*(1-ramp(.13f,.31f,l))*ramp(.52f,.8f,broad);
                 light[3*i]=byte(heat);light[3*i+1]=byte(.32f*heat);light[3*i+2]=byte(.052f*heat);
+            }else if(gasWorld(slot)||slot==Storm){
+                // Follow the existing cloud belts without embossing solid terrain.
+                float belt=field(x,y,64)-.5f;
+                variation=.065f*mid+.033f*fine+.015f*grain;
+                h=.39f+.14f*l+.045f*belt+.012f*mid;
+                rough[i]=byte(.87f+.07f*mid);
+                metal[i]=byte(.045f+.04f*l);
+                if(slot==Storm){
+                    float fire=ramp(.35f,.9f,r)*ramp(.085f,.5f,g);
+                    light[3*i]=byte(fire*.40f);light[3*i+1]=byte(fire*.12f);
+                    light[3*i+2]=byte(fire*.02f);
+                }
+            }else if(!ship(slot)){
+                // Airless rock, ice and dust reflect sunlight without emitting it.
+                float ice=ramp(.52f,.92f,std::min({r,g,b}));
+                float relief=slot==Mars?.30f:.43f;
+                variation=(.15f*mid+.09f*fine+.055f*grain)*(1-.6f*ice);
+                h=.22f+relief*l+.054f*mid+.025f*fine+.009f*grain;
+                rough[i]=byte(.85f-.26f*ice+.075f*mid);
+                metal[i]=byte(.05f+.13f*ice+.045f*fine);
             }else{
                 // Filtered hull seams and brushed panels inspired by ARM scene3d.
                 float blue=ramp(.13f,.50f,b-r),red=ramp(.19f,.52f,r-g);

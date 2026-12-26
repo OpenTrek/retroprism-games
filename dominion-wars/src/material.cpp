@@ -255,7 +255,7 @@ bool Pack::load(int slot){
         }
         size=n;
         available4K=regular(variant(slot)/"diffuse-4k.png");
-        if(!available4K&&slot>=Defiant&&size==2048){
+        if(!available4K&&ship(slot)&&slot!=Sabre&&size==2048){
             proceduralSource=(dir/"diffuse.png").string();
             available4K=true;
         }

@@ -83,7 +83,8 @@ The catalog includes 14 planets and moons, 14 ships (including Hideki and the Fe
 | B or FX | Open the [effects viewer](#effects-viewer) |
 | O | Show the original archive model at full width or return to the preview |
 | X | Open or close [fleet damage](#fleet-damage) |
-| J | Configure [Sabre hull geometry and indirect lighting](#sabre-hull) |
+| M | Compare the original and subdivided hull with the same material. Use W to hide the edges. |
+| J | Configure [hull geometry and indirect lighting](#sabre-hull) for the current fleet model |
 | I / V | Open [Sabre lighting](#sabre-lighting) / see the ship from the bow |
 | P | Open or close the [planet modules](#planet-modules) for Badland Moon and Earth |
 | Left drag, right drag, wheel | Rotate, pan and zoom |
@@ -103,7 +104,7 @@ The catalog includes 14 planets and moons, 14 ships (including Hideki and the Fe
 
 Side A always uses the original geometry and nearest sampling. Side B starts with the saved preset or bicubic sampling with all seven effects off. Click a switch or press its function key to change side B. The panel shows the original and subdivided surface triangle counts when they differ. Bicubic reconstructs enlarged pixels from a 4 × 4 neighborhood, then blends into trilinear filtering at distance. Mipmaps are computed on the GPU from the original texture. The process smooths block edges without adding source detail. Displacement and subdivision can also change the silhouette.
 
-For a quick comparison, select Earth, press T with all effects off, then rotate the sun. On Badland Moon, try C to hide the original clouds while F3 animates the new layer. L, camera position, wireframe and the divider are preview controls. Water and elevation are estimates derived from the texture. Already painted clouds and shadows remain part of the surface.
+For a quick comparison, select Earth, press H to open the global planet effects, then press T with all effects off, then rotate the sun. On Badland Moon, try C to hide the original clouds while F3 animates the new layer. L, camera position, wireframe and the divider are preview controls. Water and elevation are estimates derived from the texture. Already painted clouds and shadows remain part of the surface.
 
 The global effects panel has one preset for all catalog planets and moons. Previewing changes leaves the saved preset untouched. Older filter-only files remain valid. G and D write only `.local/dominion-wars-usa/planet-filter.conf`. The override follows original texture hashes even when a PNG replaces the image. It takes priority over F1 bilinear filtering for matching world draws. Fleet sampling filters are preview only. Each HD ship has a separate material preset. Other F1 effects remain independent.
 
@@ -184,17 +185,17 @@ For a restrained preview, start with F1, F2, F4 and F6. F3 and F5 share a weathe
 
 ### HD materials
 
-Choose Badland Moon, Earth (Tierra) or any entry in the Fleet tab. The HD panel opens for these models. On Badland Moon and Earth, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
+The HD panel is available for all 14 planets and moons and every entry in the Fleet tab. On any planet or moon, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
 
 | Material key | Action on side B |
 | --- | --- |
 | F1 | Switch the color map between the original and HD. Turning it off clears the 4K or 1080p selection. |
 | F2 | Use tangent-space normals. |
 | F3 | Vary roughness across the surface. |
-| F4 | Enable mineral reflections on Badland Moon, metal reflections on Sabre or wave highlights on Earth. |
+| F4 | Enable mineral, cloud or metal reflections, or ocean highlights on Earth, Bajor and Cardassia. |
 | F5 | Darken texture cavities with the AO map. |
 | F6 | Use the height gradient for surface relief. |
-| F7 | Show thermal fissures on Badland Moon, illuminated windows and engines on Sabre or night lights on Earth. |
+| F7 | Enable emission from thermal fissures on Badland Moon, plasma on Storm Planet, night lights on ocean worlds or ship lights. Other built-in surfaces have no emissive layer. |
 | T | Toggle all seven maps. |
 | K | Switch between the 4K color map and the local HD color map. Other map switches stay unchanged. |
 | U | Use the 1080p preset. Press U again to return to the local HD color map. |
@@ -209,11 +210,22 @@ Run `./viewer.sh --bake-2k` to create missing 2048 × 2048 copies alongside the 
 
 The first viewer run builds local 2048 × 2048 packs from your archive. You can also run `./viewer.sh --bake-materials` without a display. The baker skips existing directories. The packs live under `.local/dominion-wars-usa/materials/`. Keep them private. The baked maps estimate material properties from color and procedural detail. Cloud cover, light placement and water boundaries are approximate.
 
-To customize a pack, copy its directory to `games/dominion-wars/mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth uses the metallic channel as its ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
+To customize a pack, copy its directory to `games/dominion-wars/mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth, Bajor and Cardassia use the metallic channel as their ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
 
 For built-in fleet packs other than the Sabre, the viewer and renderer derive light masks from the original UV sheets on load. The Galaxy limits illuminated windows to the outer saucer rows and keeps the bridge plating and registry stripe dark. Active lighting channels replace their F7 emission to prevent double lighting. Existing local packs work without rebaking. Custom material packs under `DW_MODS` keep their own emission maps.
 
 Optional 4096 × 4096 color maps live outside the checkout. Set `DW_MATERIALS_4K` to a directory containing `<model>/diffuse-4k.png` for any pack directory. The default directory is `../retroprism-materials/dominion-wars` relative to the repository root. The other six maps stay at the pack resolution. Fleet models other than the Sabre can also generate a 4096 × 4096 color texture in memory from a 2048 × 2048 pack, with brushed surface detail. The viewer marks this in-memory enlargement with **4K ↑**. It preserves the original layout and creates no 4K file. External 4K files take priority. Invalid external maps fall back to the HD color map. Avoid committing any texture generated from the original game.
+
+Each world has one surface atlas. Install optional color maps in the following private directories, using the same filenames as the fleet. The renderer loads material maps for the additional worlds when the mission uploads the corresponding archive texture.
+
+| World | Pack directory |
+| --- | --- |
+| Badland Moon | `badland-moon` |
+| Earth, Moon, Mars | `earth`, `luna`, `mars` |
+| Bajor, Cardassia, AR-588 | `bajor`, `cardassia`, `ar-588` |
+| Storm Planet | `storm-planet` |
+| Gas Planet A, B, C | `gas-planet-a`, `gas-planet-b`, `gas-planet-c` |
+| Brown, Green, Purple Planet | `brown-planet`, `green-planet`, `purple-planet` |
 
 Badland Moon appears in the first mission. K also selects the optional grayscale `badland-moon/clouds-4k.png` at 4096 × 4096. U uses its 2048 × 2048 counterpart as well. C controls the separate cloud layer and G saves its visibility from the HD or global effects panel. Without the optional map the original clouds remain available. The animated F3 clouds on the planet effects panel are independent. F7 on the material panel adds a procedural amber glow to some dark basins. Disable it for a cooler surface.
 
@@ -259,6 +271,10 @@ Click a row's label to toggle it. Its **−** and **+** buttons enable that effe
 These settings start off and live in `.local/dominion-wars-usa/lighting-sabre.conf`. Each line contains the effect name, enabled flag and percentage. Press I again to return to the material controls. Saving either page leaves the other page's settings intact. The lighting works with the stock texture, HD materials and the optional external 4K diffuse. A direct PNG replacement must preserve the atlas layout and emitter colors for the masks to line up. The effect uses the original mesh and does not add geometry.
 
 ### Sabre hull
+
+The same hull controls work on all 14 ships and Deep Space Nine. In the fleet tab, **M** opens a split preview with subdivision and smooth normals enabled at the current model's settings. Orange edges show the original triangles and cyan edges show the refined surface. Both sides share the same filter, material and camera. Dedicated ship lights and bloom pause during this comparison. Press **W** to see the surface without edges, drag the divider or use the arrow keys to compare another model. **M** again leaves comparison mode. Changes stay in the preview until you press **G**.
+
+Subdivision multiplies the original triangle count by 4, 16 or 64. The default level 2 takes the Defiant from 344 to 5,504 triangles and the Galaxy from 601 to 9,616. Bend limits scale with the model and the available space on both sides of each edge. Corner angles weight the smoothed normals. Hard edges, open boundaries and UV seams retain their original layout.
 
 Start `./viewer.sh`, select Sabre in the fleet, then press **J** for **Casco 3D**. **V** frames the bow, **W** shows the mesh, **A** switches between the divider and the full preview, and **O** displays the unmodified archive model. The left side of the comparison always keeps the 392 original triangles.
 

@@ -1,5 +1,5 @@
 #pragma once
-#include "visual/gl.hpp"
+#include "planet-filter.hpp"
 #include <array>
 #include <string>
 #include <string_view>
@@ -15,7 +15,9 @@ enum Slot { Earth, Sabre, Moon, Defiant, DefiantA, Akira, AkiraA, Hideki, Hideki
     Neghvar,
     JemhadarWarship,
     JemhadarFighter,
-    JemhadarStrike, Count };
+    JemhadarStrike,
+    Luna, Mars, Bajor, Cardassia, AR588, Storm, GasA, GasB, GasC,
+    Brown, Green, Purple, Count };
 constexpr const char *names[]={"earth","sabre","badland-moon",
     "defiant","defiant-a","akira","akira-a","hideki","hideki-panels","freighter",
     "achilles","achilles-a",
@@ -27,17 +29,20 @@ constexpr const char *names[]={"earth","sabre","badland-moon",
     "neghvar",
     "jemhadar-warship",
     "jemhadar-fighter",
-    "jemhadar-strike"};
-constexpr int groups[]={102,55,106,32,32,34,34,40,40,64,31,31,36,36,36,38,38,39,39,39,39,41,43,43,52,44,45,49};
+    "jemhadar-strike",
+    "luna","mars","bajor","cardassia","ar-588","storm-planet",
+    "gas-planet-a","gas-planet-b","gas-planet-c","brown-planet","green-planet","purple-planet"};
+constexpr int groups[]={102,55,106,32,32,34,34,40,40,64,31,31,36,36,36,38,38,39,39,39,39,41,43,43,52,44,45,49,
+    103,104,105,134,133,114,111,112,113,127,129,130};
 inline int slotForGroup(int group){
     for(int i=0;i<Count;++i)if(groups[i]==group)return i;
     return -1;
 }
 // Original game texture identities, before user overrides (ps2-native's material selection).
 constexpr std::string_view keys[]={
-    "256x256-0ef571aac77dd532eb085429114c4f36afd5aa007244cbd00c8efd4bfc055511",
+    planet::keyForGroup(groups[Earth]),
     "256x256-ad41ceb337cbb2ac7c5255350b7bf68c5d99184d104c4b8802259310f1de837d",
-    "256x256-d3dea8d142aee72d9a0e6ab9b736dfc26a3e42da43a4f69ae59761712cd06abf",
+    planet::keyForGroup(groups[Moon]),
     "256x256-2be2ac52ad7ee3ebaed4d34a342c642844aa5191108dfa0d4e179421fe951f71",
     "256x256-e37ea5af27ec6c2fe617fddc7c9d2cde6d6ceb7f327f5a0704dcdc1b4e5b685e",
     "256x256-a9241639ac19d599a63530eeb03ead4a587bf1578c8814efbad647a1db46b349",
@@ -62,7 +67,13 @@ constexpr std::string_view keys[]={
     "256x256-417f4c269450960954b0648a551ed776604b352bf49c73de00deba3844914434",
     "256x256-87f33947a86935ec0f5cf7a8aac602dc82b95122f131a4e61a8767dde2e7b590",
     "256x256-e8e1c922db65ab5dcc2f4bb23d8268c03fdf6423d4cb5ca5f5ad823f63de4c64",
-    "256x256-18f413d24a2ad6502e3da5239cd761a5cda3e72189feeb32ab6e6c51d75199a5"
+    "256x256-18f413d24a2ad6502e3da5239cd761a5cda3e72189feeb32ab6e6c51d75199a5",
+    planet::keyForGroup(groups[Luna]), planet::keyForGroup(groups[Mars]),
+    planet::keyForGroup(groups[Bajor]), planet::keyForGroup(groups[Cardassia]),
+    planet::keyForGroup(groups[AR588]), planet::keyForGroup(groups[Storm]),
+    planet::keyForGroup(groups[GasA]), planet::keyForGroup(groups[GasB]),
+    planet::keyForGroup(groups[GasC]), planet::keyForGroup(groups[Brown]),
+    planet::keyForGroup(groups[Green]), planet::keyForGroup(groups[Purple])
 };
 static_assert(std::size(keys)==Count&&std::size(names)==Count&&std::size(groups)==Count);
 constexpr const char *files[]={"diffuse","normal","roughness","metallic","ao","height","emission"};
@@ -73,7 +84,9 @@ inline int match(std::string_view key){
     for(int i=0;i<Count;++i)if(key==keys[i])return i;
     return -1;
 }
-inline bool ship(int slot){return slot>=0&&slot<Count&&slot!=Earth&&slot!=Moon;}
+inline bool ship(int slot){return slot==Sabre||(slot>=Defiant&&slot<=JemhadarStrike);}
+inline bool oceanWorld(int slot){return slot==Earth||slot==Bajor||slot==Cardassia;}
+inline bool gasWorld(int slot){return slot>=GasA&&slot<=GasC;}
 inline int primary(int slot){return slotForGroup(groups[slot]);}
 inline int sheets(int slot){
     int end=slot+1;

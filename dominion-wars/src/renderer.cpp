@@ -229,6 +229,8 @@ static void run(SDL_Window *win){
         if((i==hd::Moon&&profiles.moon.original)||(i==hd::Earth&&profiles.earth.original))continue;
         auto &pack=library.pack[i];
         if(allHD)pack.mask=hd::all|(pack.prefer2K?hd::scaled:0u);
+        // New worlds use one atlas each. Upload only those used in this mission.
+        if(i>=hd::Luna)continue;
         if(i>=hd::Achilles&&!pack.prefer2K&&!(pack.mask&hd::variants))continue;
         if(!pack.mask||!pack.load(i))continue;
         // A private 4K source may exist without a prebuilt 2K companion.
@@ -372,7 +374,7 @@ static void run(SDL_Window *win){
                 if(!frame)start=SDL_GetPerformanceCounter();
                 ++frame;
                 const float seconds=SDL_GetTicks()*.001f;
-                if(orbital||settings.effects||library.pack[hd::Earth].mask||moon.mask)for(auto &draw:draws){
+                if(!planets.empty())for(auto &draw:draws){
                     const auto &cmd=draw.cmd;
                     if(cmd.op!=DRAW||cmd.w!=800||cmd.h!=446||!(cmd.flags&retro::gl::Depth))continue;
                     auto it=planets.find(draw.texture);
