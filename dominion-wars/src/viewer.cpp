@@ -426,6 +426,7 @@ struct Viewer {
     }
     float yaw=0,pitch=0,zoom=1,panX=0,panY=0;
     std::string message;
+    int rowStride()const{return fleet?34:39;}
     int count()const{return fleet?std::size(ships):std::size(worlds);}
     Item item()const{return (fleet?ships:worlds)[index];}
     void reset(){
@@ -838,8 +839,8 @@ struct Viewer {
             return;
         }
         for(int i=0;i<count();++i){
-            int y=159+(fleet?37:39)*i;
-            if(i==index){t.box(16,y,262,37,0x193348);t.box(16,y,3,37,gold);}
+            int y=159+rowStride()*i;
+            if(i==index){t.box(16,y,262,rowStride(),0x193348);t.box(16,y,3,rowStride(),gold);}
             t.text(29,y+25,(i<9?"0":"")+std::to_string(i+1),13,i==index?gold:muted,true);
             auto entry=(fleet?ships:worlds)[i];
             t.text(65,y+25,entry.label,16,i==index?white:0xbcd1e2,i==index);
@@ -924,6 +925,11 @@ struct Viewer {
             t.text(left+26,827,item().group==55?"Legacy    ·    U.S.S. Yeager    /    NCC-61947":
                    item().group==31?"Legacy    ·    U.S.S. Achilles    /    NCC-22376":
                    item().group==39?"Legacy    ·    Unión Cardassiana    /    Clase Galor":
+                   item().group==44?"Legacy    ·    Dominio    /    Jem’Hadar Warship":
+                   item().group==49?"Legacy    ·    Dominio    /    Jem’Hadar Strike":
+                   item().group==64?"Legacy    ·    Transporte    /    Carguero":
+                   item().group==45?"Legacy    ·    Dominio    /    Caza Jem’Hadar":
+                   item().group==48?"Legacy    ·    U.S.S. Appalachia    /    NCC-52136":
                    item().group==40?"Legacy    ·    Unión Cardassiana    /    Clase Hideki":
                    "Legacy    ·    Color, relieve, reflejos y luces del casco",17,cyan,true);
             t.text(left+26,877,"O   Ver original     ·     V   Vista de proa     ·     L   Cambiar iluminación",15,muted);
@@ -982,7 +988,7 @@ struct Viewer {
             // Use one camera for the archive, the replacement and picking.
             if(!fleet){float north=-y;y=z;z=north;}
             else{
-                if(forwardZ||item().group==64){float up=y;y=-z;z=up;}
+                if(forwardZ){float up=y;y=-z;z=up;}
                 if(forwardZ||catalog::forwardNegativeY(item().group))x=-x;
             }
             float depth=b*x+a*y;
@@ -1164,7 +1170,7 @@ struct Viewer {
             originalOnly=!originalOnly;
         }else if(x<left){
             if(y>=102&&y<142)select(x>=148,0);
-            int stride=fleet?37:39;
+            int stride=rowStride();
             if(y>=159&&y<159+stride*count())select(fleet,(y-159)/stride);
         }else if(originalOnly){
             if(profile()&&y>=801&&y<843&&x>=left+25&&x<left+378)apply(false);
@@ -1468,7 +1474,7 @@ void run(SDL_Window *win,const char *test,const char *scene){
             ++rendered;
         }
         fprintf(stderr,"Legacy: %d models rendered with GL %d\n",rendered,ctx.version);
-        require(rendered==11);
+        require(rendered==int(std::size(catalog::ships)));
         return;
     }
     if(scene){

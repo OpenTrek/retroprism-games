@@ -6,6 +6,17 @@ namespace retro::gl {class Canvas;}
 namespace hud {
 // The archive is released after startup. Keep only source signatures, menu
 // comparison pixels and the larger artwork needed to reconstruct thumbnails.
+// The game composites results directly into the 800x600 menu surface.
+class Results {
+    std::array<std::vector<uint16_t>,2> plates;
+    std::vector<uint16_t> previous;
+    catalog::Image output{};
+public:
+    void prepare(const catalog::Archive &archive);
+    bool matches(const std::vector<uint16_t> &frame)const;
+    const catalog::Image &render(const std::vector<uint16_t> &frame);
+};
+
 class Artwork {
     struct Sprite {int group,index,w,h;};
     struct Patch {

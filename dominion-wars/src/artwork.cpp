@@ -514,6 +514,92 @@ Image outlined(const std::vector<uint16_t> &src,int w,int h,uint16_t back,uint16
     return out;
 }
 }
+void Results::prepare(const catalog::Archive &archive){
+    for(int i=0;i<2;++i){
+        int group=i?193:176;
+        auto base=bitmap(archive,group,0,group,1);
+        require(base.w==800&&base.h==600);
+        auto &plate=plates[i];
+        plate.clear();
+        for(auto c:base.pixels)plate.push_back(rgb565(c));
+    }
+}
+
+bool Results::matches(const std::vector<uint16_t> &frame)const{
+    if(frame.size()!=800*600)return false;
+    // Require both the crossbar and the six fleet columns. A pointer or
+    // highlighted slot can obscure some probes without changing the page.
+    for(const auto &plate:plates){
+        if(plate.size()!=frame.size())continue;
+        auto region=[&](int top,int bottom,int step){
+            int ink=0,hits=0;
+            for(int y=top;y<bottom;y+=step)for(int x=90;x<795;x+=5){
+                int p=y*800+x;
+                if(!plate[p])continue;
+                ++ink;
+                hits+=plate[p]==frame[p];
+            }
+            return ink>80&&hits*5>=ink*4;
+        };
+        if(region(262,302,4)&&region(323,580,7))return true;
+    }
+    return false;
+}
+
+const Image &Results::render(const std::vector<uint16_t> &frame){
+    require(frame.size()==800*600);
+    if(output.pixels.empty())output={1440,1080,std::vector<uint32_t>(1440*1080)};
+    if(previous==frame)return output;
+    Surface surface(output);
+    auto cr=surface.cr;
+    // Tile boundaries land on integer HD pixels. Include neighbouring
+    // samples for contour tangents and filtering across each boundary.
+    constexpr int w=80,h=60,pad=2;
+    for(int y=0;y<600;y+=h)for(int x=0;x<800;x+=w){
+        int l=std::max(0,x-pad),t=std::max(0,y-pad);
+        int r=std::min(800,x+w+pad),b=std::min(600,y+h+pad);
+        bool dirty=previous.empty();
+        for(int j=t;j<b&&!dirty;++j)
+            dirty=!std::equal(frame.begin()+j*800+l,frame.begin()+j*800+r,previous.begin()+j*800+l);
+        if(!dirty)continue;
+        Image tile{r-l,b-t,{}};
+        std::map<unsigned,int> counts;
+        for(int j=t;j<b;++j)for(int i=l;i<r;++i){
+            unsigned v=frame[j*800+i];
+            auto boost=[](unsigned c){return std::min(255u,c*5/4);};
+            unsigned c=0xff000000u|(boost((v>>11)*255/31)<<16)|
+                       (boost(((v>>5)&63)*255/63)<<8)|boost((v&31)*255/31);
+            tile.pixels.push_back(c);
+            ++counts[c];
+        }
+        cairo_save(cr);
+        cairo_rectangle(cr,x*9/5,y*9/5,w*9/5,h*9/5);
+        cairo_clip(cr);
+        cairo_scale(cr,1.8,1.8);
+        cairo_translate(cr,l,t);
+        // Preserve photos and shaded miniatures. Trace flat LCARS trim,
+        // status bars and oversized digits from the current mission.
+        if(counts.size()==1){
+            color(cr,counts.begin()->first);
+            cairo_paint(cr);
+        }else{
+            paint(cr,tile,0,0,tile.w,tile.h);
+            for(auto [ink,n]:counts){
+                if(n<20||counts.size()>32)continue;
+                contours(cr,tile.w,tile.h,[&](int u,int v){
+                    return u>=0&&u<tile.w&&v>=0&&v<tile.h&&tile.pixels[v*tile.w+u]==ink?1.:0.;
+                });
+                color(cr,ink);
+                cairo_fill(cr);
+            }
+        }
+        cairo_restore(cr);
+    }
+    cairo_surface_flush(surface.s);
+    previous=frame;
+    return output;
+}
+
 Image traceTrim(const Image &im){return trimFrame(im);}
 // Interpolate along the more continuous diagonal of each texel cell.
 // Smooth transitions with similar gradients remain bilinear. All channels
@@ -612,6 +698,7 @@ void Artwork::prepare(const Archive &a){
         for(int k=0;k<6;++k){
             slot(small,i,358+76*k,79,3);
             slot(small,i,65+126*k,489);
+            slot(small,i,267+92*k,402);
         }
     }
     for(int i=2;i<a.count(9);++i){
@@ -619,7 +706,10 @@ void Artwork::prepare(const Archive &a){
         auto small=bitmap(a,9,i,9,0);
         auto &large=images[100+i]=bitmap(a,10,i-1,9,0);
         slot(large,100+i,70,193);
-        for(int k=0;k<6;++k)slot(small,100+i,43+126*k,420);
+        for(int k=0;k<6;++k){
+            slot(small,100+i,43+126*k,420);
+            slot(small,100+i,245+92*k,329);
+        }
     }
     for(int i=1;i<=30;++i){
         auto &large=images[200+i]=bitmap(a,12,i+32,12,0);

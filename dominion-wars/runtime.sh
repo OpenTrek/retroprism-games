@@ -20,13 +20,18 @@ legacy_fleet() {
     export DW_LEGACY_FLEET="$run/legacy-fleet"
     local manifest="$DW_LEGACY_FLEET/manifest.json"
     local group rebuild=${DW_LEGACY_REBUILD:-0}
-    for group in 31 32 34 36 38 39 40 41 43 52 55; do
+    for group in 31 32 34 36 38 39 40 41 43 44 45 48 49 52 55 64; do
         [[ -s "$DW_LEGACY_FLEET/$group.rpl" && -s "$DW_LEGACY_FLEET/interiors/$group.rpl" ]] || rebuild=1
     done
     if [[ ! -s "$manifest" || "$importer" -nt "$manifest" ||
           "$game/mods/legacy/achilles/Achilles.npz" -nt "$manifest" ||
           "$game/mods/legacy/galor/Galor.npz" -nt "$manifest" ||
           "$game/mods/legacy/hideki/Hideki.npz" -nt "$manifest" ||
+          "$game/mods/legacy/warship/Warship.npz" -nt "$manifest" ||
+          "$game/mods/legacy/fighter/Fighter.npz" -nt "$manifest" ||
+          "$game/mods/legacy/strike/Strike.npz" -nt "$manifest" ||
+          "$game/mods/legacy/cargo/Freighter.npz" -nt "$manifest" ||
+          "$game/mods/legacy/steamrunner/Steamrunner.npz" -nt "$manifest" ||
           "$game/mods/legacy/sabre/Sabre.npz" -nt "$manifest" || $rebuild == 1 ]]; then
         if [[ ! -f "$source/m3d/f_defiant.m3d" ]]; then
             echo "Legacy retail files missing. Prepare them with ./launch.sh --game star-trek-legacy first." >&2

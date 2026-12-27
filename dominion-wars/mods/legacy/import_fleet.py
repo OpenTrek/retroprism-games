@@ -15,6 +15,11 @@ FLEET = {32: "f_defiant", 34: "f_akira", 36: "f_galaxy", 38: "f_ds9",
 BLENDER_MODELS = {31: Path(__file__).with_name("achilles")/"Achilles.npz",
                   39: Path(__file__).with_name("galor")/"Galor.npz",
                   40: Path(__file__).with_name("hideki")/"Hideki.npz",
+                  44: Path(__file__).with_name("warship")/"Warship.npz",
+                  45: Path(__file__).with_name("fighter")/"Fighter.npz",
+                  48: Path(__file__).with_name("steamrunner")/"Steamrunner.npz",
+                  49: Path(__file__).with_name("strike")/"Strike.npz",
+                  64: Path(__file__).with_name("cargo")/"Freighter.npz",
                   55: Path(__file__).with_name("sabre")/"Sabre.npz"}
 # Node identifiers are sparse. Some intervening records are lights and animation
 # tracks of variable length. Match the length-prefixed names and check each header.

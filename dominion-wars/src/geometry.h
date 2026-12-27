@@ -1,9 +1,9 @@
 // Emulate the fixed-function geometry operations used by QUANTUM.
 // Matrices use row-major order. Game coordinates can reach about 500,000.
+#include "hull-frame.h"
 typedef struct {float x,y,z,q; U color,spec;float u,v;} TL;
 typedef struct {float x,y,z,w;} Clip;
 typedef struct {U size,x,y,w,h;float left,top,width,height,z0,z1;} Viewport;
-typedef struct {float m[4][4];} Matrix;
 typedef struct {U *vt,refs,desc[4];B *data;U ship;}VB;
 typedef struct {U *vt,refs;U desc[24];} Param;
 static Viewport view={44,0,0,800,600,-1,1,2,2,0,1};
@@ -11,15 +11,6 @@ static Matrix transform[4],combined;
 static int dirty=1;
 static Param *lights[16],*material;
 static U ambient=0x303030;
-static Matrix multiply(Matrix a, Matrix b){
-    Matrix result;
-    for(int i=0;i<4;i++)for(int j=0;j<4;j++){
-        double sum=0;
-        for(int k=0;k<4;k++)sum+=(double)a.m[i][k]*b.m[k][j];
-        result.m[i][j]=sum;
-    }
-    return result;
-}
 static Clip project(const float *xyz){
     if(dirty){
         combined=multiply(multiply(transform[1],transform[2]),transform[3]);

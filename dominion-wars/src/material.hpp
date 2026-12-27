@@ -15,7 +15,7 @@ enum Slot { Earth, Sabre, Moon, Defiant, DefiantA, Akira, AkiraA, Hideki, Hideki
     Neghvar,
     JemhadarWarship,
     JemhadarFighter,
-    JemhadarStrike,
+    JemhadarStrike, Steamrunner,
     Luna, Mars, Bajor, Cardassia, AR588, Storm, GasA, GasB, GasC,
     Brown, Green, Purple, Count };
 constexpr const char *names[]={"earth","sabre","badland-moon",
@@ -29,10 +29,10 @@ constexpr const char *names[]={"earth","sabre","badland-moon",
     "neghvar",
     "jemhadar-warship",
     "jemhadar-fighter",
-    "jemhadar-strike",
+    "jemhadar-strike","steamrunner",
     "luna","mars","bajor","cardassia","ar-588","storm-planet",
     "gas-planet-a","gas-planet-b","gas-planet-c","brown-planet","green-planet","purple-planet"};
-constexpr int groups[]={102,55,106,32,32,34,34,40,40,64,31,31,36,36,36,38,38,39,39,39,39,41,43,43,52,44,45,49,
+constexpr int groups[]={102,55,106,32,32,34,34,40,40,64,31,31,36,36,36,38,38,39,39,39,39,41,43,43,52,44,45,49,48,
     103,104,105,134,133,114,111,112,113,127,129,130};
 inline int slotForGroup(int group){
     for(int i=0;i<Count;++i)if(groups[i]==group)return i;
@@ -68,6 +68,7 @@ constexpr std::string_view keys[]={
     "256x256-87f33947a86935ec0f5cf7a8aac602dc82b95122f131a4e61a8767dde2e7b590",
     "256x256-e8e1c922db65ab5dcc2f4bb23d8268c03fdf6423d4cb5ca5f5ad823f63de4c64",
     "256x256-18f413d24a2ad6502e3da5239cd761a5cda3e72189feeb32ab6e6c51d75199a5",
+    "256x256-0fde3c55e5478904e7f1a69498683f1fcf520f711197c733b56142da2d01c417",
     planet::keyForGroup(groups[Luna]), planet::keyForGroup(groups[Mars]),
     planet::keyForGroup(groups[Bajor]), planet::keyForGroup(groups[Cardassia]),
     planet::keyForGroup(groups[AR588]), planet::keyForGroup(groups[Storm]),
@@ -84,7 +85,7 @@ inline int match(std::string_view key){
     for(int i=0;i<Count;++i)if(key==keys[i])return i;
     return -1;
 }
-inline bool ship(int slot){return slot==Sabre||(slot>=Defiant&&slot<=JemhadarStrike);}
+inline bool ship(int slot){return slot==Sabre||(slot>=Defiant&&slot<=Steamrunner);}
 inline bool oceanWorld(int slot){return slot==Earth||slot==Bajor||slot==Cardassia;}
 inline bool gasWorld(int slot){return slot>=GasA&&slot<=GasC;}
 inline int primary(int slot){return slotForGroup(groups[slot]);}

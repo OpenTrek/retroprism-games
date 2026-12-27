@@ -37,6 +37,21 @@ class ImportTest(unittest.TestCase):
     def test_hideki_export(self):
         self.check_blender_export(40)
 
+    def test_freighter_export(self):
+        self.check_blender_export(64)
+
+    def test_strike_export(self):
+        self.check_blender_export(49)
+
+    def test_warship_export(self):
+        self.check_blender_export(44)
+
+    def test_fighter_export(self):
+        self.check_blender_export(45)
+
+    def test_steamrunner_export(self):
+        self.check_blender_export(48)
+
     def check_blender_export(self, group):
         with np.load(BLENDER_MODELS[group], allow_pickle=False) as model:
             for shell in ('outer', 'inner'):

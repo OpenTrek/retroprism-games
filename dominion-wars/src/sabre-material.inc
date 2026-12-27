@@ -68,12 +68,28 @@ vec3 blenderShade(vec3 v, float visibility, out vec3 emission, out vec3 halo) {
     // Closest glowing grille in normalized BOLT hull space.
     // The Cardassian emitters cast amber light. The other hulls use blue warp light.
     vec3 local=(localPoint-origin)/hullRadius;
-#if defined(GALOR) || defined(HIDEKI)
+#if defined(JEMHADAR_FIGHTER) || defined(JEMHADAR_WARSHIP) || defined(JEMHADAR_STRIKE)
+    const vec3 spillColor=vec3(.69,.21,1.);
+#elif defined(GALOR) || defined(HIDEKI)
     const vec3 spillColor=vec3(1.,.37,.045);
 #else
     const vec3 spillColor=vec3(.12,.48,1.);
 #endif
-#ifdef HIDEKI
+#ifdef FREIGHTER
+    vec3 grille=vec3(sign(local.x)*.193,.088,clamp(local.z,-.93,-.55));
+#elif defined(JEMHADAR_STRIKE)
+    vec3 wing=vec3(sign(local.x)*.82,-.18,clamp(local.z,-.48,.49));
+    vec3 drive=vec3(clamp(local.x,-.2,.2),.14,-.86);
+    vec3 grille=distance(local,drive)<distance(local,wing)?drive:wing;
+#elif defined(JEMHADAR_WARSHIP)
+    vec3 wing=vec3(sign(local.x)*.77,-.20,clamp(local.z,-.23,.55));
+    vec3 pod=vec3(sign(local.x)*.32,.17,clamp(local.z,-.82,-.34));
+    vec3 grille=distance(local,pod)<distance(local,wing)?pod:wing;
+#elif defined(JEMHADAR_FIGHTER)
+    vec3 core=vec3(0.,-.09,clamp(local.z,-.45,.08));
+    vec3 wing=vec3(sign(local.x)*.88,-.13,clamp(local.z,-.29,.28));
+    vec3 grille=distance(local,core)<distance(local,wing)?core:wing;
+#elif defined(HIDEKI)
     // Hideki faces -Y. Its lateral arrays run aft of the reactor.
     vec3 bow=vec3(0.,-.999,-.085);
     vec3 side=vec3(sign(local.x)*.269,clamp(local.y,.10,.35),-.02);
@@ -82,6 +98,8 @@ vec3 blenderShade(vec3 v, float visibility, out vec3 emission, out vec3 halo) {
     vec3 bow=vec3(clamp(local.x,-.06,.06),-.022,.84);
     vec3 wing=vec3(sign(local.x)*clamp(abs(local.x),.29,.44),-.021,.21);
     vec3 grille=distance(local,bow)<distance(local,wing)?bow:wing;
+#elif defined(STEAMRUNNER)
+    vec3 grille=vec3(sign(local.x)*.46,clamp(local.y,.21,.73),.11);
 #elif defined(ACHILLES)
     vec3 grille=vec3(sign(local.x)*.30,-.047,clamp(local.z,-.86,-.56));
 #else

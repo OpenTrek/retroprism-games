@@ -82,6 +82,10 @@ inline Lamps emitters(int group,int sheet,int x,int y,const uint32_t *pixels,int
         if(x>207&&x<235&&y>230)light[0]=power((r-172)*3);
         if(!sheet&&x>69&&x<165&&y>48&&y<80)light[1]=power((r-127)*2);
         if(!sheet&&x>218&&y>151&&y<207)light[2]=power((g-150)*3);
+    }else if(group==48){
+        if(x>104&&x<134&&y<24)light[0]=power((r-g-36)*3);
+        if(x>=187&&x<205&&y>=182&&y<213)light[1]=power((b-r-37)*3);
+        if(y>125&&x<182)light[2]=window(195);
     }else if(group==64){
         if((x<24&&y>96&&y<125)||(x>234&&y>230))light[0]=power((r-g-24)*3);
         if(x>186&&y>106&&y<130)light[1]=power((b-r-12)*4);

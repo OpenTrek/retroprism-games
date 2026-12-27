@@ -195,11 +195,13 @@ static void run(SDL_Window *win){
     bool combatEnabled=!getenv("DW_COMBAT_DAMAGE")||std::string_view(getenv("DW_COMBAT_DAMAGE"))!="0";
     hud::Fonts fonts;
     hud::Artwork art;
+    hud::Results results;
+    bool showingResults=false;
     std::unique_ptr<catalog::Archive> archive;
     try{archive=std::make_unique<catalog::Archive>("rs/bolts/ds9blt.blt");}
     catch(const std::exception &e){fprintf(stderr,"Archive unavailable: %s\n",e.what());}
     if(hdUI&&archive){
-        try{art.prepare(*archive);}
+        try{art.prepare(*archive);results.prepare(*archive);}
         catch(const std::exception &e){fprintf(stderr,"Incomplete UI catalog: %s\n",e.what());}
         try{fonts.prepare(*archive);}
         catch(const std::exception &e){fprintf(stderr,"Original bitmap text: %s\n",e.what());}
@@ -302,6 +304,7 @@ static void run(SDL_Window *win){
                 if(previousText==raw)continue;
                 previousText=raw;
             }else if(p.op==MENU||p.id==1)previousText.clear();
+            bool report=hdUI&&p.op==MENU&&p.w==800&&p.h==600&&results.matches(raw);
             if(hdUI&&p.op==MENU)art.menu(raw,p.w,p.h);
             if(hdUI&&(p.op==MENU||p.id==1))fonts.update(raw,p.op==MENU);
             GLuint &tex=textures[p.id];
@@ -320,7 +323,12 @@ static void run(SDL_Window *win){
             highClouds.erase(tex);
             planets.erase(tex);
             if(p.op==MENU){
-                glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,p.w,p.h,0,GL_RGB,GL_UNSIGNED_SHORT_5_6_5,raw.data());
+                if(report){
+                    if(!showingResults&&getenv("DW_UI_TRACE"))fprintf(stderr,"UI mission results 1440x1080\n");
+                    auto &im=results.render(raw);
+                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,im.w,im.h,0,GL_BGRA,GL_UNSIGNED_BYTE,im.pixels.data());
+                }else glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,p.w,p.h,0,GL_RGB,GL_UNSIGNED_SHORT_5_6_5,raw.data());
+                showingResults=report;
                 continue;
             }
             if(textLayer){
@@ -435,13 +443,17 @@ static void run(SDL_Window *win){
                     bool drawn=false;
                 };
                 std::unordered_map<unsigned,Instance> replacements;
+                std::vector<Point> station;
+                unsigned stationSheets=0;
                 auto legacyKey=[&](const Draw &d)->unsigned{
                     auto &c=d.cmd;
                     if(!legacyFleet||c.op!=DRAW||c.w!=800||c.h!=446||!(c.flags&retro::gl::Depth)||
-                       c.flags&(retro::gl::Add|retro::gl::AlphaAdd|retro::gl::Lines)||
-                       !(c.depth>=1&&c.depth<=1224))return 0;
+                       c.flags&(retro::gl::Add|retro::gl::AlphaAdd|retro::gl::Lines))return 0;
                     auto it=legacySheets.find(d.texture);
-                    return it==legacySheets.end()?0:unsigned(c.depth)*hd::Count+it->second;
+                    if(it==legacySheets.end())return 0;
+                    if(c.depth==0&&it->second==hd::DS9&&litShip(d))return hd::DS9;
+                    if(!(c.depth>=1&&c.depth<=1224))return 0;
+                    return unsigned(c.depth)*hd::Count+it->second;
                 };
                 if(legacyFleet)for(const Draw &d:draws){
                     unsigned key=legacyKey(d);
@@ -450,9 +462,14 @@ static void run(SDL_Window *win){
                     int slot=key%hd::Count;
                     auto &style=fleet[slot];
                     if(!style.replacement)continue;
+                    auto *points=vertices.data()+d.offset;
+                    if(key==hd::DS9){
+                        stationSheets|=1u<<(shipTextures.at(d.texture)-hd::DS9);
+                        station.insert(station.end(),points,points+c.count);
+                        continue;
+                    }
                     Instance instance{{},style.replacement.get()};
                     auto owner=battle.owner(c);
-                    auto *points=vertices.data()+d.offset;
                     bool fit=litShip(d)&&style.ship->sheets.at(shipTextures.at(d.texture)-slot)
                         .fit(points,c.count,400,223,false,instance.pose);
                     if(!fit&&!(owner&&owner->hullPose(points,c.count,instance.pose)))continue;
@@ -460,6 +477,17 @@ static void run(SDL_Window *win){
                     // Resolve pending contacts directly on the visible exterior.
                     // The standard resolver below handles all remaining instances.
                     if(owner)owner->applySurface(instance.mesh->surface().parts.front().triangles,seconds);
+                }
+                // A fixed station can arrive before its simulation slot. Fit
+                // both sheets together so incomplete or multiple instances
+                // cannot suppress the original geometry. The two materials
+                // can have different tints, so normalize only the scratch copy.
+                if(stationSheets==3){
+                    auto &style=fleet[hd::DS9];
+                    Instance instance{{},style.replacement.get()};
+                    for(auto &v:station)v.color=station.front().color;
+                    if(style.ship->alignment.fit(station.data(),station.size(),400,223,false,instance.pose))
+                        replacements.emplace(hd::DS9,instance);
                 }
                 battle.resolve(draws,vertices,seconds);
                 legacy::Lighting illumination;

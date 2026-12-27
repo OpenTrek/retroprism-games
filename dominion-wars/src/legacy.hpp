@@ -11,7 +11,7 @@
 namespace legacy {
 using retro::gl::HullPose;
 constexpr bool blenderHull(int group) {
-    return group == 31 || group == 39 || group == 40 || group == 55;
+    return group == 31 || group == 39 || group == 40 || group == 44 || group == 45 || group == 48 || group == 49 || group == 55 || group == 64;
 }
 
 inline std::string file(int group) {
@@ -248,6 +248,11 @@ void main(){
             if (source.group == 31) defines += "#define ACHILLES\n";
             if (source.group == 39) defines += "#define GALOR\n";
             if (source.group == 40) defines += "#define HIDEKI\n";
+            if (source.group == 44) defines += "#define JEMHADAR_WARSHIP\n";
+            if (source.group == 45) defines += "#define JEMHADAR_FIGHTER\n";
+            if (source.group == 49) defines += "#define JEMHADAR_STRIKE\n";
+            if (source.group == 64) defines += "#define FREIGHTER\n";
+            if (source.group == 48) defines += "#define STEAMRUNNER\n";
             shader = ctx.program(vertex, (defines + fragment).c_str());
         } else {
             shader = ctx.program(vertex, fragment);

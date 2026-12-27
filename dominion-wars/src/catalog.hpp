@@ -15,10 +15,10 @@ namespace catalog {
 struct Item {int group,index;const char *label;};
 // BOLT ships use two local frames. The station shares the Y-up frame.
 constexpr bool forwardZ(int group){
-    return group==31||group==32||group==34||group==36||group==38||group==39||group==43;
+    return group==31||group==32||group==34||group==36||group==38||group==39||group==43||group==44||group==45||group==49||group==64;
 }
 constexpr bool forwardNegativeY(int group){
-    return group==40||group==41||group==52;
+    return group==40||group==41||group==48||group==52;
 }
 constexpr Item worlds[]={
     {106,3,"Badland Moon"},{102,3,"Tierra"},{103,3,"Luna"},{104,3,"Marte"},
@@ -31,7 +31,7 @@ constexpr Item ships[]={
     {36,30,"Galaxy"},{38,27,"Deep Space Nine"},{39,27,"Galor"},
     {41,15,"B’rel"},{43,12,"Vor’cha"},{52,15,"Negh’Var"},
     {44,15,"Jem’Hadar Warship"},{45,18,"Jem’Hadar Fighter"},{49,15,"Jem’Hadar Strike"},
-    {40,12,"Hideki"},{64,12,"Carguero"}
+    {40,12,"Hideki"},{64,12,"Carguero"},{48,15,"Steamrunner"}
 };
 struct Vertex {float x,y,z,nx,ny,nz,u,v;};
 struct Image {int w,h;std::vector<uint32_t> pixels;};
