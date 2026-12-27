@@ -26,7 +26,7 @@ The following commands run directly from `games/dominion-wars/`. Choose one per 
 
 To enable all available HD effects for one session, run `./launch.sh --game dominion-wars --hd-all` from the repository root. Use `DW_STATS=full` before the command for telemetry. The launcher builds missing material packs without opening the viewer. The first run can take longer.
 
-This preset enables the HD HUD, combat damage, all 17 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. All 14 ships in the viewer and Deep Space Nine get hull and lighting effects at their configured strengths and subdivision levels. The preset also enables Badlands plasma damage. Set `DW_PLASMA_DAMAGE=0` to keep the storm purely visual.
+This preset enables the HD HUD, combat damage, all 17 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. All 14 ships and Deep Space Nine use level 3 hull subdivision for this session. Hull and lighting effects keep their configured strengths. The preset also enables Badlands plasma damage. Set `DW_PLASMA_DAMAGE=0` to keep the storm purely visual.
 
 The preset leaves saved profiles untouched. F1 changes during this session are temporary. Launch without `--hd-all` to use your saved settings again.
 
@@ -274,7 +274,7 @@ These settings start off and live in `.local/dominion-wars-usa/lighting-sabre.co
 
 The same hull controls work on all 14 ships and Deep Space Nine. In the fleet tab, **M** opens a split preview with subdivision and smooth normals enabled at the current model's settings. Orange edges show the original triangles and cyan edges show the refined surface. Both sides share the same filter, material and camera. Dedicated ship lights and bloom pause during this comparison. Press **W** to see the surface without edges, drag the divider or use the arrow keys to compare another model. **M** again leaves comparison mode. Changes stay in the preview until you press **G**.
 
-Subdivision multiplies the original triangle count by 4, 16 or 64. The default level 2 takes the Defiant from 344 to 5,504 triangles and the Galaxy from 601 to 9,616. Bend limits scale with the model and the available space on both sides of each edge. Corner angles weight the smoothed normals. Hard edges, open boundaries and UV seams retain their original layout.
+Subdivision multiplies the original triangle count by 4, 16 or 64. The default level 2 takes the Defiant from 344 to 5,504 triangles and the Galaxy from 601 to 9,616. With `--hd-all`, level 3 raises those counts to 22,016 and 38,464 respectively. Bend limits scale with the model and the available space on both sides of each edge. Corner angles weight the smoothed normals. Hard edges, open boundaries and UV seams retain their original layout.
 
 Start `./viewer.sh`, select Sabre in the fleet, then press **J** for **Casco 3D**. **V** frames the bow, **W** shows the mesh, **A** switches between the divider and the full preview, and **O** displays the unmodified archive model. The left side of the comparison always keeps the 392 original triangles.
 

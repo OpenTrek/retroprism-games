@@ -182,12 +182,9 @@ static void run(SDL_Window *win){
     };
     Style fleet[hd::Count];
     for(int i=0;i<hd::Count;++i)if(hd::ship(i)&&hd::primary(i)==i){
-        fleet[i].body=hull::Profile(hd::names[i]).saved;
+        fleet[i].body=hull::Profile(hd::names[i]).saved.forSession(allHD);
         fleet[i].lights=sabre::Profile(hd::names[i]).saved;
-        if(allHD){
-            fleet[i].body.mask=(1u<<std::size(hull::keys))-1;
-            fleet[i].lights.mask=sabre::all;
-        }
+        if(allHD)fleet[i].lights.mask=sabre::all;
     }
     combat::Battle battle;
     bool combatEnabled=!getenv("DW_COMBAT_DAMAGE")||std::string_view(getenv("DW_COMBAT_DAMAGE"))!="0";
@@ -547,8 +544,8 @@ static void run(SDL_Window *win){
                         bool refined=ship&&ship->mesh.triangles()&&
                             ship->sheets.at(sheet-slot).fit(vertices.data()+d.offset,c.count,400,223,false,pose);
                         if(capture&&sheet>=0&&frame==100)
-                            fprintf(stderr,"Fleet %s slot %.0f lights %u hull %u aligned %d\n",
-                                    hd::names[sheet],c.depth,lights.mask,style.body.mask,refined);
+                            fprintf(stderr,"Fleet %s slot %.0f lights %u hull %u aligned %d level %d\n",
+                                    hd::names[sheet],c.depth,lights.mask,style.body.mask,refined,style.body.level());
                         if(refined){
                             ship->ranges([&](unsigned image,unsigned first,unsigned count){
                                 if(image!=unsigned(sheet-slot))return;

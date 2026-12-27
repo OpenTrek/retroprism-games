@@ -9,10 +9,13 @@ case "$tool" in
 esac
 
 profiles=()
+defaults=()
 for launcher in "$games"/*/launch.sh; do
     [[ -f "$launcher" && -x "$launcher" ]] || continue
     dir=${launcher%/*}
     profiles+=("${dir##*/}")
+    # Preview profiles remain opt-in when a stable profile is installed.
+    if [[ ! -f "$dir/EXPERIMENTAL" ]]; then defaults+=("${dir##*/}"); fi
 done
 
 list_profiles() {
@@ -35,9 +38,10 @@ case ${1:-} in
         game=$2
         shift 2 ;;
     *)
-        case ${#profiles[@]} in
+        if (( ! ${#defaults[@]} )); then defaults=("${profiles[@]}"); fi
+        case ${#defaults[@]} in
             0) echo "No game profiles found." >&2; exit 1 ;;
-            1) game=${profiles[0]} ;;
+            1) game=${defaults[0]} ;;
             *)
                 echo "Select a game with --game ID. Available games:" >&2
                 list_profiles >&2

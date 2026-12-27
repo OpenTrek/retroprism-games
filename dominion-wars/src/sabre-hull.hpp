@@ -13,6 +13,14 @@ struct Settings {
     unsigned mask=0;
     std::array<int,4> amount{2,100,100,100};
     bool operator==(const Settings &b)const{return mask==b.mask&&amount==b.amount;}
+    Settings forSession(bool allHD)const{
+        Settings result=*this;
+        if(allHD){
+            result.mask=(1u<<std::size(keys))-1;
+            result.amount[0]=3;
+        }
+        return result;
+    }
     int level()const{return mask&1?amount[0]:0;}
     void adjust(int row,int sign){
         amount[row]=std::clamp(amount[row]+sign*(row?10:1),row?10:1,row?200:3);
