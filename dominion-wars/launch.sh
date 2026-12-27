@@ -2,8 +2,10 @@
 set -eu
 # shellcheck source=runtime.sh
 source "$(dirname "$0")/runtime.sh"
+legacy=0
 while (( $# )); do
     case "$1" in
+        --legacy) legacy=1 ;;
         --sabre) export DW_MODS="$game/sabre-test" ;;
         --hd-all) export DW_HD_ALL=1 DW_HUD_HD=1 DW_COMBAT_DAMAGE=1 ;;
         *) break ;;
@@ -12,8 +14,16 @@ while (( $# )); do
 done
 if [[ ! -x "$run/dominion" ]]; then
     prepare_game "${1:-${DW_BIN:-}}"
+else
+    for source_file in "$game"/src/{main.c,*.h,gfx.inc,arity,link.py,build.sh}; do
+        if [[ "$source_file" -nt "$run/dominion" ]]; then
+            prepare_game "${1:-${DW_BIN:-}}" --update-runtime
+            break
+        fi
+    done
 fi
-if [[ ${DW_HD_ALL:-0} == 1 ]]; then
+if (( legacy )); then legacy_fleet; fi
+if [[ ${DW_HD_ALL:-0} == 1 || -n ${DW_LEGACY_FLEET:-} ]]; then
     # Rebuild stale binaries and bake missing packs without opening a window.
     "$game/viewer.sh" --bake-materials
 fi

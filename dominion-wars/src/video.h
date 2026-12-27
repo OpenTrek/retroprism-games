@@ -44,10 +44,16 @@ static void flushBatch(void);
 static void observeBattle(void);
 static void present(Surf *s){
     if(!s)return;
-    if(s->w==800&&s->h==600){if(gpu){observeBattle();flushBatch();swapGPU(s->pixels);}else display(s->pixels);}
+    int paced=0;
+    if(s->w==800&&s->h==600){
+        if(gpu){observeBattle();flushBatch();paced=swapGPU(s->pixels);}
+        else display(s->pixels);
+        autoSave(0);
+    }
     if(trace && frames%60==0)LOG("Cuadro %u %p estado %u\n",frames,s,V(0x4c99f8));
     frames++;
-    // Limit the frame rate to 60 Hz while accounting for rendering time.
+    // The CPU fallback and older renderers still need the host limiter.
+    if(paced)return;
     static Q last;
     Q elapsed=usec()-last;
     if(elapsed<16667)usleep(16667-elapsed);

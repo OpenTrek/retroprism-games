@@ -6,13 +6,15 @@ if [[ ! -f "$run/rs/bolts/ds9blt.blt" ]]; then
     prepare_game "${DW_BIN:-}"
 fi
 
+if [[ ${1:-} == --legacy ]]; then legacy_fleet; shift; fi
+
 # The first installation builds both executables. Rebuild older installations
 # when the profile or the shared graphics library changes.
 needs_build() {
     [[ -x "$run/model-viewer" && -x "$run/renderer" ]] || return 0
     local file
     for file in "$root/CMakeLists.txt" "$root/games/profiles.cmake" \
-                "$game/src/CMakeLists.txt" "$game"/src/*.{cpp,hpp,h} \
+                "$game/src/CMakeLists.txt" "$game"/src/*.{cpp,hpp,h,inc} "$game"/mods/legacy/*.{hpp,glsl,in} \
                 "$root"/src/visual/*.{cpp,hpp}; do
         [[ "$file" -nt "$run/model-viewer" || "$file" -nt "$run/renderer" ]] && return 0
     done

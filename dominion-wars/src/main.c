@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 64
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -51,17 +52,7 @@ static char *local(const char *s){
     *t=0;
     return path;
 }
-static FILE *handles[1024];
-static U fileID=16;
-static U openFile(const char *s){
-    char *n=local(s);
-    FILE *fd=n ? fopen(n,"rb") : NULL;
-    fileID=16;while(fileID<1024 && handles[fileID])fileID++;
-    if(!fd || fileID>=1024){if(fd)fclose(fd);error=2;LOG("Falta %s\n",s);return -1;}
-    LOG("Lectura %s\n",s);
-    handles[fileID]=fd;
-    return fileID;
-}
+#include "save.h"
 static U wndproc,quit;
 #include "video.h"
 #include "audio.h"
@@ -79,7 +70,7 @@ static U dispatch(U id,U *r) {
     ST(GetEnvironmentStringsW):return 0;
     ST(GetEnvironmentStrings):return (U)"PATH=C:\\\0\0";
     ST(GetStdHandle):return 0;
-    ST(GetFileType):return 2;
+    ST(GetFileType):return a<1024&&handles[a]?1:2;
     ST(GetACP):ST(GetOEMCP):return 1252;
     ST(GetCPInfo):memset(P(b),0,20);V(b)=1;return 1;
     ST(MultiByteToWideChar):{
@@ -96,11 +87,15 @@ static U dispatch(U id,U *r) {
     ST(GetTickCount):ST(timeGetTime):return ticks();
     ST(QueryPerformanceCounter):*(Q*)a=usec();return 1;
     ST(QueryPerformanceFrequency):*(Q*)a=1000000;return 1;
-    ST(GetSystemTimeAsFileTime):*(Q*)a=(time(NULL)+11644473600ULL)*10000000ULL;return 0;
-    ST(GetLocalTime):ST(GetSystemTime):{
-        time_t t=time(NULL);struct tm *z=localtime(&t);
-        W val[]={z->tm_year+1900,z->tm_mon+1,z->tm_wday,z->tm_mday,z->tm_hour,z->tm_min,z->tm_sec,0};
-        memcpy(P(a),val,sizeof(val));return 0;}
+    ST(GetSystemTimeAsFileTime):*(Q*)a=fileTime(time(NULL));return 0;
+    ST(GetLocalTime):ST(GetSystemTime):systemTime(P(a),time(NULL),id==id_GetLocalTime);return 0;
+    ST(FileTimeToLocalFileTime):{
+        time_t t=*(Q*)a/10000000ULL-11644473600ULL;
+        struct tm z;
+        if(!localtime_r(&t,&z))return 0;
+        *(Q*)b=*(Q*)a+z.tm_gmtoff*10000000LL;
+        return 1;}
+    ST(FileTimeToSystemTime):systemTime(P(b),*(Q*)a/10000000ULL-11644473600ULL,0);return 1;
     ST(GetTimeZoneInformation):memset(P(a),0,172);return 0;
     ST(GetCurrentThreadId):return 1;
     ST(GetCurrentThread):return -2;
@@ -131,14 +126,26 @@ static U dispatch(U id,U *r) {
         return p==MAP_FAILED?0:(U)p;}
     ST(VirtualFree):if(c==0x4000 && b)madvise(P(a),b,MADV_DONTNEED);return 1;
     ST(GetDriveTypeA):return a && toupper(*S(a))=='D'?5:3;
-    ST(GetFileAttributesA):{struct stat st;char *n=local(P(a));return n && !stat(n,&st)?(S_ISDIR(st.st_mode)?16:32):~0u;}
-    ST(CreateFileA):return openFile(P(a));
-    ST(ReadFile):if(a>=1024||!handles[a])return 0;
-        V(d)=fread(P(b),1,c,handles[a]);return 1;
-    ST(WriteFile):if(d)V(d)=0;error=5;return 0;
-    ST(SetFilePointer):if(a>=1024||!handles[a]||fseek(handles[a],(int)b,d))return -1;
+    ST(GetFileAttributesA):{
+        const char *name=saveBase(S(a));
+        if(saveName(name))return saveAttributes(name,0);
+        struct stat st;char *n=local(P(a));return n && !stat(n,&st)?(S_ISDIR(st.st_mode)?16:32):~0u;}
+    ST(CreateFileA):return openFile(P(a),b,e);
+    ST(ReadFile):if(a>=1024||!handles[a]){error=6;return 0;}
+        V(d)=fread(P(b),1,c,handles[a]);return !ferror(handles[a]);
+    ST(WriteFile):return writeFile(a,P(b),c,P(d));
+    ST(FlushFileBuffers):
+        if(a>=1024||!writers[a])return 0;
+        return writeResult(a,!fflush(handles[a])&&!fsync(fileno(handles[a])));
+    ST(SetEndOfFile):
+        if(a>=1024||!writers[a])return 0;
+        return writeResult(a,!fflush(handles[a])&&!ftruncate(fileno(handles[a]),ftell(handles[a])));
+    ST(SetFilePointer):
+        if(a>=1024||!handles[a]){error=6;return ~0u;}
+        if(fseek(handles[a],(int)b,d)){writeResult(a,0);return ~0u;}
+        if(c)V(c)=0;
         return ftell(handles[a]);
-    ST(CloseHandle):if(a<1024 && handles[a]){fclose(handles[a]);handles[a]=NULL;}return 1;
+    ST(CloseHandle):return closeFile(a);
     ST(CreateFileMappingA):return a+1024;
     ST(MapViewOfFile):{
         if(a<1024||a>=2048||!handles[a-1024])return 0;
@@ -146,14 +153,13 @@ static U dispatch(U id,U *r) {
         if(fstat(fd,&st))return 0;
         void *p=mmap(NULL,e?e:st.st_size,PROT_READ|PROT_WRITE,MAP_PRIVATE,fd,d);
         return p==MAP_FAILED?0:(U)p;}
-    ST(FindFirstFileA):{
-        char *n=local(P(a));struct stat st;
-        if(!n||stat(n,&st)){LOG("No se encontró %s\n",S(a));error=2;return -1;}
-        memset(P(b),0,320);V(b)=S_ISDIR(st.st_mode)?16:32;
-        A(b)[8]=st.st_size;snprintf(S(b)+44,260,"%s",strrchr(n,'/')?strrchr(n,'/')+1:n);
-        return 0x3012;}
-    ST(FindNextFileA):return 0;
-    ST(DeleteFileA):return 0;
+    ST(FindFirstFileA):return findFirst(P(a),P(b));
+    ST(FindNextFileA):return findNext(a,P(b));
+    ST(FindClose):findClose(a);return 1;
+    ST(DeleteFileA):{
+        const char *name=saveBase(S(a));
+        if(saveName(name))return saveAttributes(name,1);
+        error=5;return 0;}
     ST(RegOpenKeyExA):LOG("Registro %s\n",S(b));V(e)=0x109;return 0;
     ST(RegCloseKey):return 0;
     ST(RegQueryValueExA):{

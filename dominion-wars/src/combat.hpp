@@ -3,6 +3,7 @@
 #include "protocol.h"
 #include "visual/gl.hpp"
 #include <unordered_map>
+#include <type_traits>
 
 namespace combat {
 using damage::V3;
@@ -10,6 +11,7 @@ struct Ship {
     unsigned tick=0;
     bool visible=false;
     V3 origin{},axes[3]{};
+    ShipPose projection{};
     float scale=0;
     damage::Impacts hits;
     std::vector<ImpactEvent> pending;
@@ -17,12 +19,40 @@ struct Ship {
         auto row=[&](int i){auto r=pose.rows[i];return V3{r[0],r[1],r[2]};};
         V3 a=row(0),b=row(1),c=row(2);
         float determinant=a.dot(b.cross(c));
-        visible=std::isfinite(determinant)&&std::abs(determinant)>1e-8f;
+        // The determinant scales cubically with the model units. DS9 can
+        // have a small, perfectly orthogonal transform at tactical zoom.
+        double volume=std::sqrt(double(a.dot(a))*b.dot(b)*c.dot(c));
+        visible=std::isfinite(determinant)&&std::abs(determinant)>1e-6*volume;
         if(!visible)return;
+        projection=pose;
         origin={pose.rows[0][3],pose.rows[1][3],pose.rows[2][3]};
         axes[0]=b.cross(c)*(1/determinant);
         axes[1]=c.cross(a)*(1/determinant);
         axes[2]=a.cross(b)*(1/determinant);
+    }
+    // A damaged BOLT section can change both its UVs and triangle count.
+    // SHIP_POSE still supplies the exact X, Y and W rows. Recover Z from
+    // screen depth = A + B / W, using the two most widely separated samples.
+    bool hullPose(const retro::gl::Point *points,unsigned count,retro::gl::HullPose &out)const{
+        if(!visible||!count)return false;
+        auto [near,far]=std::minmax_element(points,points+count,[](auto &a,auto &b){return a.q<b.q;});
+        if(!(near->q>0&&far->q>near->q))return false;
+        float b=(far->z-near->z)/(far->q-near->q);
+        float a=near->z-b*near->q;
+        for(unsigned i=0;i<count;++i){
+            auto &v=points[i];
+            if(!(std::abs(a+b*v.q-v.z)<.0001f))return false;
+        }
+        out={};
+        out.center[0]=400;out.center[1]=223;
+        for(int k=0;k<4;++k){
+            out.rows[0][k]=projection.rows[0][k];
+            out.rows[1][k]=projection.rows[1][k];
+            out.rows[3][k]=projection.rows[2][k];
+            out.rows[2][k]=a*out.rows[3][k]+(k==3?b:0);
+        }
+        for(int k=0;k<3;++k)out.tint[k]=float((points->color>>(16-8*k))&255)/255;
+        return true;
     }
     V3 local(const retro::gl::Point &v)const{
         V3 d=V3{v.x-400,223-v.y,1}*(1/v.q)-origin;
@@ -31,10 +61,15 @@ struct Ship {
     // Contact sprites can be just outside the plating. Snap in object space
     // to the nearest face or edge, including on the far side of the ship.
     void apply(const std::vector<V3> &mesh,float seconds){
-        if(mesh.empty())return;
+        applySurface(mesh,seconds);
+    }
+    template<class Vertex>
+    void applySurface(const std::vector<Vertex> &mesh,float seconds){
+        if(mesh.empty()||pending.empty())return;
+        auto point=[&](size_t i){auto &v=mesh[i];return V3{v.x,v.y,v.z};};
         if(!scale){
             float radius2=0;
-            for(auto v:mesh)radius2=std::max(radius2,v.dot(v));
+            for(size_t i=0;i<mesh.size();++i)radius2=std::max(radius2,point(i).dot(point(i)));
             if(!(radius2>1&&std::isfinite(radius2)))return;
             scale=1/std::sqrt(radius2);
         }
@@ -43,7 +78,7 @@ struct Ship {
             damage::Hit hit{};
             float best=.36f/(scale*scale);
             for(size_t i=0;i+2<mesh.size();i+=3){
-                V3 a=mesh[i],b=mesh[i+1],c=mesh[i+2];
+                V3 a=point(i),b=point(i+1),c=point(i+2);
                 V3 n=(b-a).cross(c-a);
                 float nn=n.dot(n);
                 if(nn<1e-9f)continue;
@@ -51,13 +86,18 @@ struct Ship {
                     float d=(p-q).dot(p-q);
                     if(d<best){
                         best=d;
-                        hit={q*scale,n*((n.dot(q)<0?-1.f:1.f)/std::sqrt(nn)),seconds,0,
+                        V3 facing=q;
+                        if constexpr(std::is_same_v<Vertex,catalog::Vertex>){
+                            auto &v=mesh[i];
+                            facing={v.nx,v.ny,v.nz};
+                        }
+                        hit={q*scale,n*((n.dot(facing)<0?-1.f:1.f)/std::sqrt(nn)),seconds,0,
                              event.loss>=2?2:1};
                     }
                 };
                 bool inside=true;
                 for(int k=0;k<3;k++){
-                    V3 u=mesh[i+k],edge=mesh[i+(k+1)%3]-u;
+                    V3 u=point(i+k),edge=point(i+(k+1)%3)-u;
                     if(n.dot(edge.cross(p-u))<0)inside=false;
                     consider(u+edge*std::clamp(edge.dot(p-u)/edge.dot(edge),0.f,1.f));
                 }

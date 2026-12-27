@@ -41,7 +41,7 @@ static int initGPU(void){
 static int gpuScene(void){return gpu && V(0x4c99f8)==3;}
 static void sendPacket(Packet p){fwrite(&p,sizeof(p),1,gpu);}
 static int plasmaActive;
-static void swapGPU(W *src){
+static int swapGPU(W *src){
     int battle=gpuScene();
     // QUANTUM writes glyphs directly to the RGB565 surface.
     if(battle){
@@ -52,11 +52,13 @@ static void swapGPU(W *src){
         sendPacket((Packet){.op=MENU,.w=800,.h=600});
         fwrite(src,2,800*600,gpu);
     }
-    sendPacket((Packet){.op=SWAP,.id=battle?PLASMA_FEEDBACK:0,.flags=battle});
+    sendPacket((Packet){.op=SWAP,.id=PRESENT_PACED|(battle?PLASMA_FEEDBACK:0),.flags=battle});
     nextEvent=0;
     if(fflush(gpu)||!receive(&eventCount,4))exit(3);
     plasmaActive=(eventCount&PLASMA_FEEDBACK)!=0;
-    eventCount&=~PLASMA_FEEDBACK;
+    int paced=(eventCount&PRESENT_PACED)!=0;
+    eventCount&=~(PLASMA_FEEDBACK|PRESENT_PACED);
     if(eventCount>128||
        (eventCount&&!receive(events,sizeof(Input)*eventCount)))exit(3);
+    return paced;
 }

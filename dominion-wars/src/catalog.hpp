@@ -13,6 +13,13 @@
 
 namespace catalog {
 struct Item {int group,index;const char *label;};
+// BOLT ships use two local frames. The station shares the Y-up frame.
+constexpr bool forwardZ(int group){
+    return group==31||group==32||group==34||group==36||group==38||group==39||group==43;
+}
+constexpr bool forwardNegativeY(int group){
+    return group==40||group==41||group==52;
+}
 constexpr Item worlds[]={
     {106,3,"Badland Moon"},{102,3,"Tierra"},{103,3,"Luna"},{104,3,"Marte"},
     {105,3,"Bajor"},{134,3,"Cardassia"},{133,3,"AR-588"},{114,3,"Storm Planet"},

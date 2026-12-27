@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
-// SWAP.id opts into the high bit of the input count. Older peers keep plain counts.
+// SWAP.id opts into feedback bits in the input count. Only peers that
+// request presentation pacing can receive its acknowledgement.
+#define PRESENT_PACED 0x40000000u
 #define PLASMA_FEEDBACK 0x80000000u
 // Never send pointers over the socket. Field layouts must match on i386 and x86-64.
 enum { UPLOAD=1, CLEAR, DRAW, SWAP, MENU, SHIP_POSE, IMPACT, WORLD_CAMERA };

@@ -1,9 +1,9 @@
 """Build a local ELF from the USA 1.01 release and leave the BIN unchanged."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
@@ -30,9 +30,11 @@ def copy_resource(src, dest, sector, size):
             data = b''.join(buf[k+24:k+2072] for k in range(0, len(buf), 2352))
             size -= out.write(data[:size])
 
-def prepare(image, destination):
+def prepare(image, destination, update_runtime=False):
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
+    if update_runtime and not (destination/"dominion").is_file():
+        raise SystemExit(f"No Dominion Wars installation in {destination}.")
+    if not update_runtime and destination.exists():
         raise SystemExit(f"{destination} already exists. Leaving it unchanged.")
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         work = Path(temp)
@@ -43,16 +45,32 @@ def prepare(image, destination):
             if digest.hexdigest() != SHA:
                 raise SystemExit("The BIN does not match the verified USA 1.01 release.")
             for item, (sector, size) in FILES.items():
+                if update_runtime and item.startswith('play/'):
+                    continue
                 copy_resource(src, work/item, sector, size)
-        subprocess.run(["unshield", "-d", "cab", "x", "data1.cab",
-                        "ds9dw.exe", "shipcapt.mis"], cwd=work, check=True)
-        assets = work/"play/rs/missions"
-        assets.mkdir()
-        (work/"cab/Missions/shipcapt.mis").rename(assets/"shipcapt.mis")
-        subprocess.run(["bash", str(ROOT/"src/build.sh"), str(work)], check=True)
-        (work/"play").rename(destination)
+        extract = ["unshield", "-d", "cab", "x", "data1.cab", "ds9dw.exe"]
+        build = ["bash", str(ROOT/"src/build.sh"), str(work)]
+        if update_runtime:
+            # Stage the adapter on the same filesystem and leave all profile
+            # data (including saves) in place even if extraction or linking fails.
+            (work/"play").mkdir()
+            subprocess.run(extract, cwd=work, check=True)
+            subprocess.run(build + ["--runtime-only"], check=True)
+            (work/"play/dominion").replace(destination/"dominion")
+        else:
+            subprocess.run(extract + ["shipcapt.mis"], cwd=work, check=True)
+            assets = work/"play/rs/missions"
+            assets.mkdir()
+            (work/"cab/Missions/shipcapt.mis").rename(assets/"shipcapt.mis")
+            subprocess.run(build, check=True)
+            (work/"play").rename(destination)
     print(f"Ready in {destination}")
 
 if __name__ == "__main__":
     os.umask(0o077)
-    prepare(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--update-runtime", action="store_true")
+    args = parser.parse_args()
+    prepare(args.image.resolve(), args.destination.resolve(), args.update_runtime)

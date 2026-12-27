@@ -10,6 +10,24 @@ static XImage *ximage;
 static U frames;
 static U buttons;
 static U keymap[256];
+static void autoSave(int closing){
+    static SaveTimer timer;
+    static int saving;
+    if(saving||!autoSaveDue(&timer,ticks(),V(0x4c99c8),V(0x4c99f4),
+                           V(0x4c99f8),V(0x4db5bc),closing))return;
+    // Use the same serializer, resume state and reserved slot as the USA
+    // 1.01 WM_ACTIVATE handler. A disk error can pump messages recursively.
+    saving=1;
+    U previous=V(0x4db5bc);
+    V(0x4db5bc)=Battle;
+    ((int (*)(const char *))0x44d830)(S(0x4d2ccc));
+    V(0x4db5bc)=previous;
+    saving=0;
+}
+static void closeGame(void){
+    autoSave(1);
+    exit(0);
+}
 static void openWindow(void){
     if(headless||disp||gpu||initGPU())return;
     disp=XOpenDisplay(NULL);
@@ -51,7 +69,7 @@ static U virtualKey(KeySym k){
 // The retail message loop calls TranslateMessage before DispatchMessage.
 // Escape opens the mission menu through WM_CHAR, once per physical press.
 enum { KeyDown=0x100, KeyUp=0x101, CharMessage=0x102, EscapeKey=27 };
-static U pendingEscape;
+static U pendingChar,charParams;
 static U keyParams(U type,U key,U scan){
     U flags=type==KeyUp?0xc0000000u:keymap[key]?0x40000000u:0;
     keymap[key]=type==KeyDown?0x8000:0;
@@ -59,22 +77,36 @@ static U keyParams(U type,U key,U scan){
     return 1|(scan<<16)|flags;
 }
 static U translateMessage(const U *m){
-    if(m[1]==KeyDown && m[2]==EscapeKey && !(m[3]&0x40000000u))
-        pendingEscape=m[3];
+    if(m[1]==KeyDown){
+        U key=m[2];
+        if(key==EscapeKey && !(m[3]&0x40000000u))pendingChar=key;
+        // The retail save-name edit box consumes WM_CHAR, not virtual keys.
+        if(!keymap[17]&&!keymap[18]){
+            if(key>='A'&&key<='Z')pendingChar=keymap[16]?key:key+32;
+            if((key>='0'&&key<='9')||key==' '||key==8||key==13)pendingChar=key;
+            if(key=='-')pendingChar=keymap[16]?'_':'-';
+        }
+        charParams=m[3];
+    }
     return m[1]==KeyDown||m[1]==KeyUp;
 }
 static U pollmsg(U *m,U remove){
     static int start;
     U type=0,key=0,xy=0;
+    // Loading from Escape releases the old battle before the last menu
+    // update. Drop its stale draw callback once the scene is gone. The
+    // game installs fresh callbacks when it enters the next state.
+    if(V(0x4c99f4)==EscapeMenu && V(0x4c99f8)==1 &&
+       !V(0x709158) && V(0x709100)==0x4022a0)V(0x709100)=0;
     if(quit){quit=0;type=18;}
     else if(!start && wndproc){start=1;type=28;key=1;}
-    else if(pendingEscape){
-        type=CharMessage;key=EscapeKey;xy=pendingEscape;
-        if(remove&1)pendingEscape=0;
+    else if(pendingChar){
+        type=CharMessage;key=pendingChar;xy=charParams;
+        if(remove&1)pendingChar=0;
     }
     else if(gpu&&nextEvent<eventCount){
         Input e=events[nextEvent++];
-        if(e.type==18 || (e.type==256 && e.key==123))exit(0);
+        if(e.type==18 || (e.type==KeyDown && e.key==123))closeGame();
         type=e.type;
         if(type==KeyDown||type==KeyUp){
             key=e.key&255;
@@ -89,10 +121,10 @@ static U pollmsg(U *m,U remove){
     }
     else if(disp)while(XPending(disp)){
         XEvent ev;XNextEvent(disp,&ev);
-        if(ev.type==ClientMessage && (Atom)ev.xclient.data.l[0]==closeAtom)exit(0);
+        if(ev.type==ClientMessage && (Atom)ev.xclient.data.l[0]==closeAtom)closeGame();
         if(ev.type==KeyPress||ev.type==KeyRelease){
             key=virtualKey(XLookupKeysym(&ev.xkey,0));
-            if(key==123)exit(0);
+            if(key==123)closeGame();
             type=ev.type==KeyPress?KeyDown:KeyUp;
             xy=keyParams(type,key,ev.xkey.keycode-8);break;
         }

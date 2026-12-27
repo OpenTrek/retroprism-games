@@ -22,6 +22,8 @@ class Artwork {
         bool matches(const std::vector<uint16_t> &frame,const PointerMask &pointer)const;
     };
     std::unordered_map<std::string,Sprite> sprites;
+    struct Panels { catalog::Image standard,classic; };
+    std::unordered_map<std::string,Panels> prepared;
     std::map<int,catalog::Image> images;
     std::unordered_map<unsigned,unsigned> variants;
     std::vector<Patch> patches;

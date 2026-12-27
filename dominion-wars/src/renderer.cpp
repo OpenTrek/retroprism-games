@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "frame-pacer.hpp"
 #include "shields.hpp"
 #include "effects-preview.hpp"
 #include "hud.hpp"
@@ -13,6 +14,7 @@
 #include "visual/mods.hpp"
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
+#include "legacy.hpp"
 #include <sys/socket.h>
 #include <algorithm>
 #include <cmath>
@@ -101,7 +103,7 @@ static void findFlash(retro::gl::PostProcess &post,const std::vector<Draw> &draw
     }
 }
 
-static void input(SDL_Window *win,bool mission,retro::Overlay &overlay,bool hazard){
+static void input(SDL_Window *win,bool mission,retro::Overlay &overlay,uint32_t feedback){
     int w,h;
     SDL_GetWindowSize(win,&w,&h);
     SDL_Event e;
@@ -130,7 +132,7 @@ static void input(SDL_Window *win,bool mission,retro::Overlay &overlay,bool haza
             batch[n++]={type,key,x,y};
         }
     }
-    uint32_t header=n|(hazard?PLASMA_FEEDBACK:0u);
+    uint32_t header=n|feedback;
     reply(&header,sizeof(header));
     if(n)reply(batch,n*sizeof(Input));
 }
@@ -160,6 +162,7 @@ static void run(SDL_Window *win){
     const unsigned initial=modules|(hdUI&&allHD?retro::Overlay::ClassicHUD:0u);
     retro::Overlay overlay(ctx,initial,getenv("DW_STATS"),allHD?nullptr:"dominion-wars",hdUI);
     std::unique_ptr<retro::gl::PostProcess> post;
+    legacy::Bloom fleetGlow;
     retro::Mods mods;
     orbit::Profiles profiles;
     hd::Library library(w,h);
@@ -179,8 +182,10 @@ static void run(SDL_Window *win){
         hull::Settings body;
         sabre::Settings lights;
         std::unique_ptr<hull::Model> ship;
+        std::unique_ptr<legacy::Mesh> replacement;
     };
     Style fleet[hd::Count];
+    const bool legacyFleet=getenv("DW_LEGACY_FLEET")!=nullptr;
     for(int i=0;i<hd::Count;++i)if(hd::ship(i)&&hd::primary(i)==i){
         fleet[i].body=hull::Profile(hd::names[i]).saved.forSession(allHD);
         fleet[i].lights=sabre::Profile(hd::names[i]).saved;
@@ -199,14 +204,26 @@ static void run(SDL_Window *win){
         try{fonts.prepare(*archive);}
         catch(const std::exception &e){fprintf(stderr,"Original bitmap text: %s\n",e.what());}
     }
+    std::unordered_map<std::string,int> legacyDamageKeys;
     if(archive)for(auto entry:catalog::ships){
         int i=hd::slotForGroup(entry.group);
-        if(i<0||!fleet[i].body.mask)continue;
+        if(i<0||(!fleet[i].body.mask&&(!legacyFleet||!std::ifstream(legacy::file(entry.group)))))continue;
         try{
             fleet[i].ship=std::make_unique<hull::Model>(*archive,entry);
-            fleet[i].ship->prepare(fleet[i].body.level());
+            if(fleet[i].body.mask)fleet[i].ship->prepare(fleet[i].body.level());
+            fleet[i].replacement=legacy::Mesh::load(ctx,fleet[i].ship->source);
+            if(fleet[i].replacement){
+                fprintf(stderr,"Legacy %s: %u triangles\n",hd::names[i],fleet[i].replacement->triangles());
+                // Stock textures are swapped independently on the four sections.
+                for(unsigned stage=1;stage<=3;++stage){
+                    auto damaged=archive->load(entry,{stage,stage,stage,stage});
+                    for(auto &img:damaged.images)if(img.w>1)
+                        legacyDamageKeys.emplace(retro::Mods::keyOf(img.pixels,img.w,img.h),i);
+                }
+            }
         }catch(const std::exception &e){
             fprintf(stderr,"%s hull unavailable: %s\n",hd::names[i],e.what());
+            fleet[i].replacement.reset();
             fleet[i].ship.reset();
         }
     }
@@ -218,7 +235,8 @@ static void run(SDL_Window *win){
         fprintf(stderr,"Mission effects unavailable: %s\n",e.what());
     }
     archive.reset();
-    std::unordered_map<GLuint,int> shipTextures,storm,shieldTextures;
+    std::unordered_map<GLuint,int> shipTextures,storm,shieldTextures,legacySheets;
+    std::unordered_set<GLuint> sabreWarp;
     std::unordered_map<GLuint,int> materials;
     // Preload the first mission and private maps. Other fleet packs can
     // occupy over 1 GiB, so upload those only when their atlases arrive.
@@ -245,13 +263,14 @@ static void run(SDL_Window *win){
     std::vector<Point> vertices;
     std::vector<Draw> draws;
     std::unordered_map<unsigned,GLuint> textures;
-    std::vector<uint16_t> raw;
+    std::vector<uint16_t> raw,previousText;
     std::vector<uint32_t> pixels;
     badlands::Camera camera;
     bool inBadlands=false;
     Packet p;
     unsigned frame=0;
     Uint64 start=0;
+    dw::FramePacer pacer;
     auto capture=getenv("DW_CAPTURE");
     bool firstCapture=getenv("DW_CAPTURE_FIRST")!=nullptr;
     static const Point quad[]={{0,0,0,1,~0u,0,0,0},{800,0,0,1,~0u,0,1,0},{800,600,0,1,~0u,0,1,1},
@@ -276,6 +295,13 @@ static void run(SDL_Window *win){
             if(p.w<=0||p.h<=0||p.w>4096||p.h>4096)throw std::runtime_error("textura");
             raw.resize(p.w*p.h);
             readData(raw.data(),raw.size()*2);
+            // Texture 1 carries only the mission text layer. Identical input
+            // keeps both the cleaned texture and the glyph quads valid.
+            bool textLayer=p.op==UPLOAD&&p.id==1&&p.w==800&&p.h==600&&!p.flags&&!p.count;
+            if(textLayer){
+                if(previousText==raw)continue;
+                previousText=raw;
+            }else if(p.op==MENU||p.id==1)previousText.clear();
             if(hdUI&&p.op==MENU)art.menu(raw,p.w,p.h);
             if(hdUI&&(p.op==MENU||p.id==1))fonts.update(raw,p.op==MENU);
             GLuint &tex=textures[p.id];
@@ -285,6 +311,8 @@ static void run(SDL_Window *win){
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
             art.invalidate(tex);
             shipTextures.erase(tex);
+            legacySheets.erase(tex);
+            sabreWarp.erase(tex);
             storm.erase(tex);
             shieldTextures.erase(tex);
             originals.erase(tex);
@@ -293,6 +321,11 @@ static void run(SDL_Window *win){
             planets.erase(tex);
             if(p.op==MENU){
                 glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,p.w,p.h,0,GL_RGB,GL_UNSIGNED_SHORT_5_6_5,raw.data());
+                continue;
+            }
+            if(textLayer){
+                hud::expandTextLayer(raw,pixels);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,p.w,p.h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
                 continue;
             }
             pixels.resize(raw.size());
@@ -311,7 +344,7 @@ static void run(SDL_Window *win){
                 }
             }
             std::string key;
-            bool identify=hdUI||(fx&&p.w==64&&p.h==64)||(p.w==p.h&&(p.w==128||p.w==256))||planetMode>=0||orbital||!settings.cloudLayer;
+            bool identify=legacyFleet||hdUI||(fx&&p.w==64&&p.h==64)||(p.w==p.h&&(p.w==128||p.w==256))||planetMode>=0||orbital||!settings.cloudLayer;
             bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,identify?&key:nullptr);
             if(hdUI&&!overridePNG&&!key.empty()&&!hud::button(key,pixels,p.w,p.h))
                 art.upgrade(key,pixels,p.w,p.h,tex);
@@ -321,6 +354,13 @@ static void run(SDL_Window *win){
                 if(sprite!=shieldFrames.end())shieldTextures[tex]=sprite->second;
             }
             int slot=hd::match(key);
+            if(legacyFleet&&!overridePNG){
+                if(key=="64x64-2091f79dbe3748eab0698b1b2ff969bf21e7342b010986f55c2407b8949f2007")
+                    sabreWarp.insert(tex);
+                auto damage=legacyDamageKeys.find(key);
+                if(hd::ship(slot))legacySheets[tex]=hd::primary(slot);
+                else if(damage!=legacyDamageKeys.end())legacySheets[tex]=damage->second;
+            }
             if(slot>=hd::Achilles&&!overridePNG&&library.pack[slot].mask)
                 library.pack[slot].load(slot);
             if(hd::ship(slot)&&!overridePNG){
@@ -368,7 +408,6 @@ static void run(SDL_Window *win){
                 inBadlands=false;
                 frame=0;
             }else{
-                if(!frame)start=SDL_GetPerformanceCounter();
                 ++frame;
                 const float seconds=SDL_GetTicks()*.001f;
                 if(!planets.empty())for(auto &draw:draws){
@@ -383,13 +422,67 @@ static void run(SDL_Window *win){
                                 it->second,cmd.count/3,draw.globe.triangles(),draw.globe.radiusY,draw.globe.orbit);
                 }
                 canvas.begin(vertices.data(),vertices.size(),800,600);
-                battle.resolve(draws,vertices,seconds);
                 auto litShip=[&](const Draw &draw){
                     const auto &c=draw.cmd;
                     return c.op==DRAW&&c.w==800&&c.h==446&&(c.flags&retro::gl::Depth)&&
                         !(c.flags&(retro::gl::Add|retro::gl::AlphaAdd|retro::gl::Lines))&&shipTextures.count(draw.texture);
                 };
-                bool shipBloom=std::any_of(draws.begin(),draws.end(),[&](const Draw &d){
+                // One BOLT hull can arrive as several sheets in any order.
+                // Resolve the whole instance before suppressing any original draw.
+                struct Instance {
+                    retro::gl::HullPose pose;
+                    const legacy::Mesh *mesh;
+                    bool drawn=false;
+                };
+                std::unordered_map<unsigned,Instance> replacements;
+                auto legacyKey=[&](const Draw &d)->unsigned{
+                    auto &c=d.cmd;
+                    if(!legacyFleet||c.op!=DRAW||c.w!=800||c.h!=446||!(c.flags&retro::gl::Depth)||
+                       c.flags&(retro::gl::Add|retro::gl::AlphaAdd|retro::gl::Lines)||
+                       !(c.depth>=1&&c.depth<=1224))return 0;
+                    auto it=legacySheets.find(d.texture);
+                    return it==legacySheets.end()?0:unsigned(c.depth)*hd::Count+it->second;
+                };
+                if(legacyFleet)for(const Draw &d:draws){
+                    unsigned key=legacyKey(d);
+                    if(!key||replacements.count(key))continue;
+                    auto &c=d.cmd;
+                    int slot=key%hd::Count;
+                    auto &style=fleet[slot];
+                    if(!style.replacement)continue;
+                    Instance instance{{},style.replacement.get()};
+                    auto owner=battle.owner(c);
+                    auto *points=vertices.data()+d.offset;
+                    bool fit=litShip(d)&&style.ship->sheets.at(shipTextures.at(d.texture)-slot)
+                        .fit(points,c.count,400,223,false,instance.pose);
+                    if(!fit&&!(owner&&owner->hullPose(points,c.count,instance.pose)))continue;
+                    replacements.emplace(key,instance);
+                    // Resolve pending contacts directly on the visible exterior.
+                    // The standard resolver below handles all remaining instances.
+                    if(owner)owner->applySurface(instance.mesh->surface().parts.front().triangles,seconds);
+                }
+                battle.resolve(draws,vertices,seconds);
+                legacy::Lighting illumination;
+                if(!replacements.empty()){
+                    if(camera.valid)illumination.world(camera.rays);
+                    // Sprite centers and reciprocal W locate flashes in 3D.
+                    for(auto &d:draws){
+                        auto &c=d.cmd;
+                        if(c.op!=DRAW||c.w!=800||c.h!=446||!(c.flags&(retro::gl::Add|retro::gl::AlphaAdd))||
+                           c.flags&retro::gl::Lines||c.count%6||c.count>96)continue;
+                        for(unsigned j=0;j<c.count&&illumination.flashes.size()<128;j+=6){
+                            auto p=vertices.data()+d.offset+j;
+                            legacy::Flash light{};
+                            for(unsigned k=0;k<6;++k){
+                                light.x+=p[k].x/6;light.y+=p[k].y/6;light.q+=p[k].q/6;
+                            }
+                            auto color=p->color;
+                            light.rgb={float(color>>16&255)/510,float(color>>8&255)/510,float(color&255)/510};
+                            if(light.q>0)illumination.flashes.push_back(light);
+                        }
+                    }
+                }
+                bool shipBloom=!replacements.empty()||std::any_of(draws.begin(),draws.end(),[&](const Draw &d){
                     auto owner=battle.owner(d.cmd);
                     if(owner&&!owner->hits.scars.empty())return true;
                     return litShip(d)&&(fleet[hd::primary(shipTextures.at(d.texture))].lights.mask&8);
@@ -431,6 +524,9 @@ static void run(SDL_Window *win){
                     }
                     if(layers&(retro::gl::Shield|retro::gl::Sparks|retro::gl::Light))
                         findFlash(*post,draws,vertices);
+                    if(!replacements.empty())post->filterSelection([&](unsigned scene,unsigned selected,int w,int h,int bottom){
+                        fleetGlow.apply(ctx,scene,selected,w,h,0,bottom);
+                    });
                     auto mask=post->finish(layers,overlay.previewHit(),emitted||waveDrawn);
                     if(stormDrawn)mask|=retro::gl::Nebula;
                     if(waveDrawn)mask|=retro::gl::Shield;
@@ -446,6 +542,11 @@ static void run(SDL_Window *win){
                     // World sky has no depth. The first 2D markers after
                     // depth-tested geometry belong to the original interface.
                     bool depth=c.op==DRAW && (c.flags&retro::gl::Depth);
+                    // The original luminous strips follow the old nacelle geometry.
+                    // Keep them for the HUD portrait and any ship that fell back.
+                    if(world&&depth&&(c.flags&retro::gl::Add)&&c.depth>=1&&c.depth<=1224&&
+                       sabreWarp.count(d.texture)&&replacements.count(unsigned(c.depth)*hd::Count+hd::Sabre))
+                        continue;
                     if(processing&&(!world||(geometry&&c.op==DRAW&&!depth)))composite();
                     if(world&&!finished&&(overlay.post()||shipBloom)){
                         if(!processing){
@@ -537,16 +638,29 @@ static void run(SDL_Window *win){
                         auto &ship=style.ship;
                         auto &lights=style.lights;
                         auto owner=battle.owner(c);
-                        bool damaged=owner&&!owner->hits.scars.empty();
+                        auto it=replacements.find(legacyKey(d));
+                        bool damaged=it==replacements.end()&&owner&&!owner->hits.scars.empty();
                         if(damaged)owner->bind(canvas,seconds);
                         if(lights.mask)canvas.shipLights(lights.levels(),seconds,hd::groups[slot],library.pack[sheet].lamps);
                         retro::gl::HullPose pose;
-                        bool refined=ship&&ship->mesh.triangles()&&
+                        bool refined=it==replacements.end()&&ship&&ship->mesh.triangles()&&
                             ship->sheets.at(sheet-slot).fit(vertices.data()+d.offset,c.count,400,223,false,pose);
                         if(capture&&sheet>=0&&frame==100)
                             fprintf(stderr,"Fleet %s slot %.0f lights %u hull %u aligned %d level %d\n",
-                                    hd::names[sheet],c.depth,lights.mask,style.body.mask,refined,style.body.level());
-                        if(refined){
+                                    hd::names[sheet],c.depth,lights.mask,style.body.mask,refined||it!=replacements.end(),style.body.level());
+                        if(it!=replacements.end()){
+                            if(!it->second.drawn){
+                                auto &instance=it->second;
+                                legacy::Scars marks;
+                                if(owner)for(auto &hit:owner->hits.scars)
+                                    marks.add(hit,{},owner->scale,seconds);
+                                auto inner=instance.mesh->draw(instance.pose,800,600,c.flags&retro::gl::WriteDepth,marks,illumination);
+                                instance.drawn=true;
+                                calls+=2+bool(inner);triangles+=2*instance.mesh->triangles()+inner;
+                                if(getenv("DW_TRACE"))fprintf(stderr,"Legacy draw %s slot %.0f scars %u interior %u\n",
+                                    hd::names[it->first%hd::Count],c.depth,marks.count,inner);
+                            }
+                        }else if(refined){
                             ship->ranges([&](unsigned image,unsigned first,unsigned count){
                                 if(image!=unsigned(sheet-slot))return;
                                 canvas.hull(ship->mesh,pose,style.body.factors(),d.texture,c.flags|effects,first,count);
@@ -575,10 +689,6 @@ static void run(SDL_Window *win){
                 canvas.draw(0,6,textures.at(1),layerFlags);
                 region(0,414,800,186,false);
                 canvas.draw(0,6,textures.at(1),layerFlags);
-                if(frame%120==0){
-                    double dt=double(SDL_GetPerformanceCounter()-start)/SDL_GetPerformanceFrequency();
-                    fprintf(stderr,"Misión cuadro %u, %zu vértices, %zu lotes, %.1f FPS\n",frame,vertices.size(),draws.size(),frame/dt);
-                }
             }
 
             if(hdUI){
@@ -598,9 +708,21 @@ static void run(SDL_Window *win){
                 SDL_FreeSurface(s);
             }
             if(auto err=glGetError()){fprintf(stderr,"GL error %x\n",err);throw std::runtime_error("GL");}
+            uint32_t feedback=p.id&PRESENT_PACED;
+            if(feedback){
+                glFlush(); // Let the GPU finish this frame during the wait.
+                pacer.wait();
+            }
             overlay.present(win);
-            input(win,p.flags,overlay,(p.id&PLASMA_FEEDBACK)&&inBadlands&&fx&&
-                  (overlay.post()&retro::gl::Nebula));
+            if(feedback)pacer.presented(dw::FramePacer::Clock::now());
+            if(frame==1)start=SDL_GetPerformanceCounter();
+            if(frame&&frame%120==0){
+                double dt=double(SDL_GetPerformanceCounter()-start)/SDL_GetPerformanceFrequency();
+                fprintf(stderr,"Misión cuadro %u, %zu vértices, %zu lotes, %.1f FPS\n",frame,vertices.size(),draws.size(),(frame-1)/dt);
+            }
+            if((p.id&PLASMA_FEEDBACK)&&inBadlands&&fx&&(overlay.post()&retro::gl::Nebula))
+                feedback|=PLASMA_FEEDBACK;
+            input(win,p.flags,overlay,feedback);
             draws.clear();vertices.clear();camera.valid=false;
         }else throw std::runtime_error("protocolo");
     }

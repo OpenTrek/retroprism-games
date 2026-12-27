@@ -3,6 +3,17 @@
 #include <cairo.h>
 
 namespace hud {
+void expandTextLayer(const std::vector<uint16_t> &source,std::vector<uint32_t> &pixels){
+    static const auto palette=[]{
+        std::array<uint32_t,65536> colors{};
+        for(unsigned c=1;c<colors.size();++c)
+            colors[c]=0xff000000u|((c>>11)*255/31)|((((c>>5)&63)*255/63)<<8)|((c&31)*255/31<<16);
+        return colors;
+    }();
+    pixels.resize(source.size());
+    std::transform(source.begin(),source.end(),pixels.begin(),[](uint16_t c){return palette[c];});
+}
+
 catalog::Image lettering(const std::vector<uint16_t> &source,int w,int h,bool keyed){
     catalog::require(w>0&&w<=320&&h>0&&h<=256&&source.size()==size_t(w*h));
     catalog::Image original{w,h,{}};

@@ -5,6 +5,8 @@
 #include <array>
 
 namespace hud {
+// RGB565 with a zero color key, as sent by the mission text surface.
+void expandTextLayer(const std::vector<uint16_t> &source,std::vector<uint32_t> &pixels);
 bool button(std::string_view key,std::vector<uint32_t> &pixels,int &w,int &h);
 // Expand original RGB565 lettering without converting it to characters.
 // Zero is a color key only on transparent sprite layers.

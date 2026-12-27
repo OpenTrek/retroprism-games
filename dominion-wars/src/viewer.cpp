@@ -11,6 +11,7 @@
 #include <cairo.h>
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
+#include "legacy.hpp"
 #include <array>
 #include <random>
 #include <cstdio>
@@ -134,10 +135,46 @@ struct DamagePreview {
     damage::Impacts impacts;
     std::vector<Point> projected;
     bool active()const{return stages!=Damage{}||!impacts.scars.empty();}
-    void fire(float x,float y,float seconds){
+    void fire(float x,float y,float seconds,const catalog::Model *surface=nullptr){
         if(projected.empty())return;
-        auto hit=damage::pick(ship.model,projected,{ship.x,ship.y,ship.z},ship.scale,x,y,seconds);
+        auto hit=damage::pick(surface?*surface:ship.model,projected,{ship.x,ship.y,ship.z},ship.scale,x,y,seconds);
         if(hit)impacts.add(*hit);
+    }
+    legacy::Scars legacyMarks(float seconds)const{
+        legacy::Scars marks;
+        marks.effects=effects;
+        damage::V3 origin{ship.x,ship.y,ship.z};
+        for(auto &s:impacts.scars)marks.add(s,origin,ship.scale,seconds);
+        for(unsigned i=0;i<vents.size();++i){
+            auto &v=vents[i];
+            if(!v.score||!stages[i])continue;
+            marks.add({(damage::V3{v.x,v.y,v.z}-origin)*ship.scale,{v.nx,v.ny,v.nz},
+                       seconds-.75f,i,int(stages[i])+1},origin,ship.scale,seconds);
+        }
+        return marks;
+    }
+    // Match the per-section preview to the closest point on the imported hull.
+    void matchVents(const catalog::Model &surface,const catalog::Model &clean){
+        for(unsigned i=0;i<vents.size();++i){
+            if(!stages[i])continue;
+            auto &v=vents[i];
+            if(!v.score){
+                for(auto &part:clean.parts)if(part.section==i&&!part.triangles.empty()){
+                    auto &a=part.triangles.front();
+                    v={1,a.x,a.y,a.z,a.nx,a.ny,a.nz};
+                    break;
+                }
+            }
+            if(!v.score)continue;
+            damage::V3 center{v.x,v.y,v.z};
+            float best=1e30f;
+            for(auto &a:surface.parts.front().triangles){
+                auto d=damage::V3{a.x,a.y,a.z}-center;
+                if(d.dot(d)>=best)continue;
+                best=d.dot(d);
+                v={1,a.x,a.y,a.z,a.nx,a.ny,a.nz};
+            }
+        }
     }
     template<class Turn>
     void bindImpacts(Canvas &canvas,Turn turn,float x,float y,float radius,float seconds)const{
@@ -236,6 +273,13 @@ struct DamagePreview {
 };
 
 struct Viewer {
+    static constexpr legacy::V3 fleetSun{-.54f,.54f,.65f};
+    Context &context;
+    std::unique_ptr<legacy::Mesh> replacement;
+    bool legacyDrawn=false;
+    unsigned legacyInterior=0;
+    legacy::Lighting illumination;
+    legacy::Bloom fleetGlow;
     const bool checkMode;
     Archive archive{"rs/bolts/ds9blt.blt"};
     retro::Mods mods;
@@ -268,9 +312,8 @@ struct Viewer {
         else{lightPage=!lightPage;hullPage=false;}
     }
     bool hdShip()const{return fleet&&hd::ship(slot);}
-    bool forwardZ()const{return fleet&&(item().group==32||item().group==34);}
     void bowView(){
-        yaw=forwardZ()?.44f:3.58f;
+        yaw=(catalog::forwardZ(item().group)||catalog::forwardNegativeY(item().group))?.44f:3.58f;
         pitch=.5f;zoom=1;panX=panY=0;dirty=true;
     }
     bool animateShip()const{
@@ -287,7 +330,7 @@ struct Viewer {
         else materialPage=!materialPage;
     }
     bool hasPack()const{return slot>=0&&library.pack[slot].size>0&&(!fleet||materialPage);}
-    bool materialUI()const{return !damagePage&&!shipPage()&&!orbitPage&&hasPack()&&(fleet||materialPage);}
+    bool materialUI()const{return !legacyDrawn&&!damagePage&&!shipPage()&&!orbitPage&&hasPack()&&(fleet||materialPage);}
     void variant(unsigned choice){
         auto &pack=library.pack[slot];
         if(!pack.available4K&&!(choice==hd::scaled&&pack.prefer2K)){message="Falta la textura 4K";return;}
@@ -390,17 +433,20 @@ struct Viewer {
         panX=panY=0;divider=cx;dirty=true;
     }
     void select(bool ship,int number){
+        legacyDrawn=false;
         originalOnly=false;fleet=ship;index=(number+count())%count();
         if(!fleet)damagePage=false;
         damageView.impacts={};
         aiming=false;
         this->ship.reset();
+        replacement.reset();
         lightPage=hullPage=false;
         if(!profile())orbitPage=false;
         else originalOnly=profile()->original;
         subject.load(archive,item(),mods);
-        if(damagePage)reloadDamage();
         slot=subject.replaced?-1:hd::slotForGroup(item().group);
+        if(hdShip())replacement=legacy::Mesh::load(context,subject.model);
+        if(damagePage)reloadDamage();
         materialPage=slot>=0&&library.pack[slot].load(slot);
         if(hdShip()){
             for(int n=0;n<hd::sheets(slot);++n)
@@ -424,7 +470,8 @@ struct Viewer {
         if(compareHulls&&hdShip())compareFleet();
         else compareHulls=false;
     }
-    Viewer(int gl,bool checking):checkMode(checking),version(gl){
+    Viewer(Context &ctx,bool checking):context(ctx),checkMode(checking),version(ctx.version){
+        illumination.sun=fleetSun;
         clouds=saved.cloudLayer;
         bg.sky();cloud.load(archive,{126,3,"Clouds"},mods);
         select(false,0);
@@ -453,6 +500,7 @@ struct Viewer {
     static constexpr int lightRow=80;
     void reloadDamage(){
         damageView.load(archive,item(),mods,subject);
+        if(replacement)damageView.matchVents(replacement->surface(),subject.model);
         dirty=true;
     }
     void toggleDamage(){
@@ -476,7 +524,7 @@ struct Viewer {
         constexpr const char *sabreSections[]={"Platillo","Centro","Góndola I","Góndola II"};
         t.box(x,menuY,244,expanded?504:40,ink,.96);
         t.box(x,menuY,244,2,colors[2]);
-        t.text(x+14,menuY+27,"DAÑOS   /   FLOTA",14,colors[2],true);
+        t.text(x+14,menuY+27,legacyDrawn?"DAÑOS   /   LEGACY":"DAÑOS   /   FLOTA",14,colors[2],true);
         t.text(x+192,menuY+27,expanded?"E   −":"E   +",14,white,true);
         if(expanded){
             t.text(x+13,rowY+11,"DAÑO BASE   /   TODA LA NAVE",12,muted,true);
@@ -818,8 +866,9 @@ struct Viewer {
             t.box(W-169,728,145,34,ink,.92);std::string label=labels[mode];
             if(hasPack()&&(library.pack[slot].mask&1))
                 label=library.pack[slot].mask&hd::scaled?"Color 2K":library.pack[slot].mask&hd::fourK?"Color 4K":"Color HD";
+            if(legacyDrawn)label="Legacy";
             if(compareHulls)label=body.preview.level()?"Casco ×"+std::to_string(1u<<(2*body.preview.level())):"Casco ×1";
-            if(damagePage)label=damageView.effects?"Daño HD":"Sin efectos";
+            if(damagePage&&!legacyDrawn)label=damageView.effects?"Daño HD":"Sin efectos";
             t.text(W-154,751,"B   "+label,15,cyan,true);
         }
         t.box(left+22,99,290,92,ink,.8);
@@ -829,11 +878,12 @@ struct Viewer {
         int triangles=0;
         for(auto &p:visible.model.parts)triangles+=p.triangles.size()/3;
         std::string geometry=std::to_string(triangles)+" triángulos";
-        if(previewTriangles>unsigned(triangles))
+        if(legacyDrawn||previewTriangles>unsigned(triangles))
             geometry=std::to_string(triangles)+" → "+std::to_string(previewTriangles)+" tris";
         int resolution=img.w;
         if(!damagePage&&hasPack()&&(library.pack[slot].mask&1))
             resolution=library.pack[slot].colorSize();
+        if(legacyDrawn)resolution=replacement->tileSize;
         if(originalOnly){
             geometry=std::to_string(triangles)+" triángulos";
             resolution=subject.originalW;
@@ -870,7 +920,14 @@ struct Viewer {
             return;
         }
 
-        for(int k=0;k<4;++k){
+        if(legacyDrawn&&!damagePage){
+            t.text(left+26,827,item().group==55?"Legacy    ·    U.S.S. Yeager    /    NCC-61947":
+                   item().group==31?"Legacy    ·    U.S.S. Achilles    /    NCC-22376":
+                   item().group==39?"Legacy    ·    Unión Cardassiana    /    Clase Galor":
+                   item().group==40?"Legacy    ·    Unión Cardassiana    /    Clase Hideki":
+                   "Legacy    ·    Color, relieve, reflejos y luces del casco",17,cyan,true);
+            t.text(left+26,877,"O   Ver original     ·     V   Vista de proa     ·     L   Cambiar iluminación",15,muted);
+        }else for(int k=0;k<4;++k){
             int x=left+25+k*145;
             t.box(x,801,136,42,k==mode?cyan:slate);
             t.text(x+12,828,std::to_string(k+1)+"   "+labels[k],15,k==mode?ink:white,true);
@@ -894,6 +951,7 @@ struct Viewer {
             t.box(W-224,99,200,38,damagePage?gold:0x183752);
             t.text(W-210,124,damagePage?"X   Volver":"X   Daños",15,damagePage?ink:gold,true);
         }
+        if(legacyDrawn&&!damagePage){t.upload();dirty=false;return;}
         if(damagePage)damagePanel();
         else if(shipPage())shipPanel();
         else if(orbitPage)orbitPanel();
@@ -919,14 +977,13 @@ struct Viewer {
     int sy(int y)const{return y*height/H;}
     void object(Canvas &canvas,const Object &obj,bool atmosphere){
         float a=cos(yaw),b=sin(yaw),c=cos(pitch),d=sin(pitch);
-        const bool reverseX=forwardZ();
+        const bool forwardZ=fleet&&catalog::forwardZ(item().group);
         auto turn=[&](float x,float y,float z){
-            // Defiant and Akira use +Y up and +Z forward. Preserve port and
-            // starboard on both sides of the split, including damage picking.
+            // Use one camera for the archive, the replacement and picking.
             if(!fleet){float north=-y;y=z;z=north;}
-            else if(reverseX||item().group==64){
-                float up=y;y=-z;z=up;
-                if(reverseX)x=-x;
+            else{
+                if(forwardZ||item().group==64){float up=y;y=-z;z=up;}
+                if(forwardZ||catalog::forwardNegativeY(item().group))x=-x;
             }
             float depth=b*x+a*y;
             return std::array<float,3>{a*x-b*y,c*z+d*depth,d*z-c*depth};
@@ -941,7 +998,7 @@ struct Viewer {
             auto p=turn((v.x-obj.x)*obj.scale,(v.y-obj.y)*obj.scale,(v.z-obj.z)*obj.scale);
             auto n=fleet?turn(v.nx,v.ny,v.nz):p;
             float q=1.f/(1.f-p[2]*shell*.13f);
-            float light=std::clamp(-.54f*n[0]+.54f*n[1]+.65f*n[2],0.f,1.f);
+            float light=std::clamp(fleetSun.x*n[0]+fleetSun.y*n[1]+fleetSun.z*n[2],0.f,1.f);
             unsigned value=unsigned((fleet?.44f+.56f*light:.30f+.70f*light)*255);
             if(atmosphere)value=unsigned(value*.62f);
             // The first mission uses a warm 0xffd764 tint on these draws.
@@ -950,24 +1007,51 @@ struct Viewer {
             points.push_back({cx+panX+p[0]*radius*q,cy+panY-p[1]*radius*q,
                               .5f-p[2]*shell*.4f,q,tint,pack&&fleet?planet::Vec{n[0],n[1],n[2]}.unit().pack():0,v.u,v.v});
         }
-        if(showingDamage())damageView.projected=points;
+        if(showingDamage()){
+            if(!replacement||wire)damageView.projected=points;
+            else{
+                auto &projected=damageView.projected;
+                projected.clear();
+                for(auto &v:replacement->surface().parts.front().triangles){
+                    auto p=turn((v.x-obj.x)*obj.scale,(v.y-obj.y)*obj.scale,(v.z-obj.z)*obj.scale);
+                    float q=1.f/(1.f-p[2]*.13f);
+                    projected.push_back({cx+panX+p[0]*radius*q,cy+panY-p[1]*radius*q,.5f-p[2]*.4f,q,0,0,0,0});
+                }
+            }
+        }
         Planet enhanced{};
         if(!originalOnly&&!fleet&&!atmosphere&&(fx||pack||orbitSettings().mask))
             enhanced=planet::prepare(points,0,points.size(),preset(),item().group,cx+panX,cy+panY,pack!=nullptr,orbitSettings());
         HullPose pose;
         bool refined=false;
-        if(!damagePage&&!originalOnly&&hdShip()&&body.preview.mask){
+        legacyDrawn=false;
+        bool useLegacy=replacement&&!wire&&!compareHulls&&!lightPage&&!hullPage;
+        legacyInterior=0;
+        if(useLegacy){
+            // Use the exact viewer transform even when a stage removes
+            // archive sections or the two models use different UVs.
+            pose.viewer=true;pose.center[0]=cx+panX;pose.center[1]=cy+panY;
+            for(int i=0;i<4;++i){
+                auto p=turn((i==3?-obj.x:float(i==0))*obj.scale,
+                            (i==3?-obj.y:float(i==1))*obj.scale,
+                            (i==3?-obj.z:float(i==2))*obj.scale);
+                pose.rows[0][i]=radius*p[0];pose.rows[1][i]=radius*p[1];
+                pose.rows[2][i]=(i==3?.5f:0)-.4f*p[2];
+                pose.rows[3][i]=(i==3?1.f:0)-.13f*p[2];
+            }
+            refined=true;
+        }else if(!damagePage&&!originalOnly&&hdShip()&&body.preview.mask){
             if(!ship)ship=std::make_unique<hull::Model>(archive,item());
             ship->prepare(body.preview.level());
             refined=ship->mesh.triangles()&&ship->alignment.fit(points.data(),points.size(),cx+panX,cy+panY,true,pose);
-            pose.tint[0]=1;pose.tint[1]=warm?215.f/255:1;pose.tint[2]=warm?100.f/255:1;
         }
-        if(!atmosphere)previewTriangles=refined?ship->mesh.triangles():enhanced.triangles();
+        pose.tint[0]=1;pose.tint[1]=warm?215.f/255:1;pose.tint[2]=warm?100.f/255:1;
+        if(!atmosphere)previewTriangles=refined?(useLegacy?replacement->triangles():ship->mesh.triangles()):enhanced.triangles();
         canvas.begin(points.data(),points.size(),W,H);
         bool damaged=showingDamage()&&!wire&&damageView.active();
         // Isolate mesh changes. Both sides sample the same material and filter.
         // Dedicated ship lights and their bloom stay out of this comparison.
-        bool lit=!damagePage&&!compareHulls&&hdShip()&&!wire&&lighting.preview.mask;
+        bool lit=!useLegacy&&!damagePage&&!compareHulls&&hdShip()&&!wire&&lighting.preview.mask;
         auto pass=[&](int x0,int x1,int filter,bool preview){
             glScissor(sx(x0),height-sy(bottom),sx(x1)-sx(x0),sy(bottom)-sy(top));
             auto bindSheet=[&](unsigned image){
@@ -979,6 +1063,12 @@ struct Viewer {
                 sheet.bind(canvas,slot+image,true);
             };
             if(preview&&refined){
+                if(useLegacy){
+                    auto marks=damaged?damageView.legacyMarks(seconds):legacy::Scars{};
+                    legacyInterior=replacement->draw(pose,W,H,true,marks,illumination);
+                    legacyDrawn=true;
+                    return;
+                }
                 ship->ranges([&](unsigned image,unsigned first,unsigned count){
                     bindSheet(image);
                     canvas.hull(ship->mesh,pose,body.preview.factors(),obj.textures[image],
@@ -1006,7 +1096,7 @@ struct Viewer {
         if(originalOnly){pass(left,W,0,false);return;}
         if(compareHulls&&showEdges)canvas.meshOverlay(true);
         if(split)pass(left,divider,compareHulls?mode:0,false);
-        bool bloom=(lit&&(lighting.preview.mask&8))||(damaged&&(damageView.effects&damage::Heat));
+        bool bloom=(useLegacy&&refined&&illumination.bloom)||(lit&&(lighting.preview.mask&8))||(damaged&&(damageView.effects&damage::Heat));
         if(bloom){
             if(!glow||glowWidth!=width||glowHeight!=height){
                 glow=std::make_unique<PostProcess>(canvas.context(),width,height,height);
@@ -1019,7 +1109,7 @@ struct Viewer {
         bool highCloud=atmosphere&&clouds&&!obj.replaced&&hasPack()&&library.pack[slot].useClouds4K();
         if(highCloud)library.pack[slot].bindClouds(canvas);
         if(pack&&!fleet)pack->bind(canvas,slot,true);
-        if(damaged&&!damageView.impacts.scars.empty())
+        if(damaged&&!useLegacy&&!damageView.impacts.scars.empty())
             damageView.bindImpacts(canvas,turn,cx+panX,cy+panY,radius,seconds);
         if(!atmosphere||clouds)pass(split?divider:left,W,mode,true);
         if(damaged){
@@ -1031,6 +1121,10 @@ struct Viewer {
         if(compareHulls&&showEdges)canvas.meshOverlay(false);
         if(pack||highCloud)canvas.endMaterial();
         if(lit)canvas.shipLights({},0);
+        if(bloom&&legacyDrawn&&illumination.bloom)
+            glow->filterSelection([&](unsigned scene,unsigned selected,int w,int h,int bottom){
+                fleetGlow.apply(context,scene,selected,w,h,sx(split?divider:left),bottom);
+            });
         if(bloom)glow->finish(0,false,false,sx(split?divider:left));
     }
     void draw(Canvas &canvas){
@@ -1209,7 +1303,7 @@ struct Viewer {
             click(e.button.x*W/width,e.button.y*H/height);
         if(e.type==SDL_MOUSEBUTTONUP&&e.button.button==SDL_BUTTON_LEFT){
             if(aiming&&showingDamage()&&!wire&&std::abs(e.button.x*W/width-aimX)<4&&std::abs(e.button.y*H/height-aimY)<4){
-                damageView.fire(aimX,aimY,seconds);
+                damageView.fire(aimX,aimY,seconds,legacyDrawn?&replacement->surface():nullptr);
                 dirty=true;
             }
             aiming=sliding=rotating=false;
@@ -1239,7 +1333,144 @@ void capture(Context &ctx,const std::string &path){
 void run(SDL_Window *win,const char *test,const char *scene){
     Context ctx(win,getenv("DW_GL33")?33:46);
     Canvas canvas(ctx,Canvas::Mode::Viewer);
-    Viewer view(ctx.version,test!=nullptr);
+    Viewer view(ctx,test!=nullptr);
+    if(scene&&!strcmp(scene,"--check-legacy")){
+        int rendered=0;
+        for(unsigned i=0;i<std::size(ships);++i){
+            view.select(true,i);
+            if(!view.replacement)continue;
+            view.split=true;
+            view.draw(canvas);
+            require(view.legacyDrawn);
+            capture(ctx,std::string(test)+"-"+std::to_string(view.item().group)+"-split.png");
+            view.split=false;
+            // Compare the two projected hulls without textures, bloom or UI
+            // affecting coverage. Different meshes need not match exactly.
+            auto silhouette=[&](bool archive){
+                view.originalOnly=archive;
+                view.draw(canvas);
+                require(view.legacyDrawn!=archive);
+                std::vector<unsigned char> depth(W*H);
+                glReadPixels(0,0,W,H,GL_DEPTH_COMPONENT,GL_UNSIGNED_BYTE,depth.data());
+                return depth;
+            };
+            view.illumination.bloom=false;
+            auto original=silhouette(true);
+            auto legacyDepth=silhouette(false);
+            unsigned common=0,occupied=0;
+            for(size_t j=0;j<original.size();++j){
+                common+=original[j]<255&&legacyDepth[j]<255;
+                occupied+=original[j]<255||legacyDepth[j]<255;
+            }
+            fprintf(stderr,"Legacy %d silhouette %.1f%%\n",view.item().group,100.f*common/std::max(1u,occupied));
+            require(occupied>1000&&common*100>occupied*(view.item().group==36?90:60));
+            view.illumination.bloom=true;
+            view.bowView();
+            view.draw(canvas);
+            require(view.legacyDrawn&&glGetError()==GL_NO_ERROR);
+            capture(ctx,std::string(test)+"-"+std::to_string(view.item().group)+".png");
+            view.toggleDamage();
+            view.expanded=false;
+            view.draw(canvas);
+            auto &preview=view.damageView;
+            auto &model=view.replacement->surface();
+            auto read=[&]{
+                std::vector<unsigned> pixels(W*H);
+                ctx.readBGRA(reinterpret_cast<unsigned char*>(pixels.data()),W,H);
+                return pixels;
+            };
+            auto clean=read();
+            if(view.item().group==55){
+                // Badlands sunlight must warm the Yeager without multiplying
+                // the whole hull by the original blue coefficient (100/255).
+                view.warm=true;
+                view.draw(canvas);
+                auto warm=read();
+                unsigned neutralBlue=0,warmBlue=0;
+                for(int y=cy-160;y<cy+160;++y)for(int x=cx-240;x<cx+240;++x){
+                    int i=y*W+x;
+                    unsigned b=clean[i]&255, r=(clean[i]>>16)&255;
+                    if(r<65||r>190||std::abs(int(r)-int(b))>35)continue;
+                    neutralBlue+=b;
+                    warmBlue+=warm[i]&255;
+                }
+                require(warmBlue<neutralBlue&&warmBlue*4>neutralBlue*3);
+                view.warm=false;
+            }
+            if(legacy::blenderHull(view.item().group)||view.item().group==36){
+                // Keep camera and time fixed while isolating each lighting pass.
+                require(view.replacement->tileSize==1024);
+                auto difference=[&](const std::vector<unsigned> &reference){
+                    view.draw(canvas);
+                    require(view.legacyDrawn&&glGetError()==GL_NO_ERROR);
+                    auto pixels=read();
+                    unsigned delta=0;
+                    for(int y=cy-160;y<cy+160;++y)for(int x=cx-240;x<cx+240;++x)
+                        delta+=reference[y*W+x]!=pixels[y*W+x];
+                    return delta;
+                };
+                auto &rig=view.illumination;
+                rig.shadows=false;
+                unsigned shadows=difference(clean);
+                rig.shadows=true;
+                rig.bloom=false;
+                unsigned bloom=difference(clean);
+                rig.bloom=true;
+                for(int i=0;i<6;++i)
+                    rig.flashes.push_back({350.f+20*i,190,1.f/.87f,{.05f,.1f,.22f}});
+                rig.limit=7;
+                view.draw(canvas);
+                auto seven=read();
+                rig.limit=8;
+                unsigned eighth=difference(seven);
+                auto eight=read();
+                rig.flashes.push_back({400,223,1.f/.87f,{1,0,0}});
+                unsigned overflow=difference(eight);
+                fprintf(stderr,"Legacy %s pixels: shadow %u bloom %u eighth %u overflow %u\n",
+                        view.item().label,shadows,bloom,eighth,overflow);
+                require(shadows>20&&bloom>20&&eighth>20&&!overflow);
+                rig.flashes.clear();
+                require(!difference(clean));
+            }
+            // Aim at a real triangle, including the hollow center of DS9.
+            int x=cx,y=cy;
+            for(int k=0;k<45 && preview.impacts.scars.empty();++k){
+                x=cx+((k%5)-2)*34;
+                y=cy+((k/5)-4)*29;
+                preview.fire(x,y,view.seconds,&model);
+            }
+            require(preview.impacts.scars.size()==1);
+            view.draw(canvas);
+            auto scorched=read();
+            unsigned changed=0;
+            for(int row=y-12;row<=y+12;++row)for(int col=x-12;col<=x+12;++col)
+                changed+=clean[row*W+col]!=scorched[row*W+col];
+            require(view.legacyDrawn&&!view.legacyInterior&&changed>12);
+            for(int j=0;j<3;++j)preview.fire(x,y,view.seconds,&model);
+            view.seconds+=.47f;view.dirty=true;view.draw(canvas);
+            require(view.legacyDrawn&&view.legacyInterior&&preview.impacts.scars.size()==1);
+            require(preview.impacts.scars.front().strength==4);
+            std::string path=std::string(test)+"-"+std::to_string(view.item().group);
+            capture(ctx,path+"-breach.png");
+            view.yaw+=.55f;view.seconds+=4;view.draw(canvas);
+            require(view.legacyDrawn&&view.legacyInterior);
+            capture(ctx,path+"-rotated.png");
+            preview.impacts.undo();
+            view.setDamage(-1,3);view.draw(canvas);
+            require(view.legacyDrawn&&view.legacyInterior);
+            view.setDamage(-1,0);view.draw(canvas);
+            require(view.legacyDrawn&&!view.legacyInterior&&preview.impacts.scars.empty());
+            view.toggleDamage();
+            view.originalOnly=true;
+            view.draw(canvas);
+            require(!view.legacyDrawn);
+            view.originalOnly=false;
+            ++rendered;
+        }
+        fprintf(stderr,"Legacy: %d models rendered with GL %d\n",rendered,ctx.version);
+        require(rendered==11);
+        return;
+    }
     if(scene){
         view.showEffects(!strcmp(scene,"--shields"));
         if(!strcmp(scene,"--check-fx")){
@@ -1300,6 +1531,10 @@ void run(SDL_Window *win,const char *test,const char *scene){
             fprintf(stderr,"OpenGL %d: effect comparisons passed\n",ctx.version);
             return;
         }
+    }
+    if(!scene&&!test&&getenv("DW_LEGACY_FLEET")){
+        view.select(true,0);
+        view.bowView();
     }
     if(test){
         for(auto &pack:view.library.pack)pack.mask=0;
@@ -1854,7 +2089,7 @@ int main(int argc,char **argv){
     if(argc==2&&!strcmp(argv[1],"--bake-materials"))return 0;
     if(SDL_Init(SDL_INIT_VIDEO))return 1;
     const char *scene=((argc==2&&(!strcmp(argv[1],"--badlands")||!strcmp(argv[1],"--shields")))||
-                       (argc==3&&!strcmp(argv[1],"--check-fx")))?argv[1]:nullptr;
+                       (argc==3&&(!strcmp(argv[1],"--check-fx")||!strcmp(argv[1],"--check-legacy"))))?argv[1]:nullptr;
     const char *test=argc==3&&(!strcmp(argv[1],"--check")||scene)?argv[2]:nullptr;
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
     auto win=SDL_CreateWindow("RetroPrism | Dominion Wars | Visor 3D",SDL_WINDOWPOS_CENTERED,

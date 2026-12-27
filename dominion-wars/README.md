@@ -10,7 +10,50 @@ This profile supports **Star Trek: Deep Space Nine – Dominion Wars, USA 1.01**
 - pkg-config and 64-bit development packages for SDL2, OpenGL, Cairo, libpng and OpenSSL. The material manifest reader uses Boost.PropertyTree headers (libboost-dev).
 - FFmpeg for Bink audio.
 
-The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. External models, video playback, game saves and networking are still pending. The full campaign has yet to be verified.
+The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. General model import, video playback and networking are still pending. The full campaign has yet to be verified.
+
+## Experimental Legacy fleet
+
+Prepare the two retail profiles once. The first mod run needs NumPy and Pillow with DDS support. Run these commands from the RetroPrism root.
+
+```bash
+./viewer.sh --game dominion-wars --legacy
+./launch.sh --game dominion-wars --legacy
+```
+
+The viewer opens on the Sabre in bow view. Drag the divider, press A for full view, O for the original, V for the bow or use the arrow keys to change ships. Press X for damage, click the Legacy hull on side B and repeat at the same spot to breach the plating. Drag to inspect the back, Z to undo, D to repair and X to leave the test. The wireframe and hull/lighting editors use the Dominion Wars models. Launch without `--legacy` to disable the mod. No saved material settings change on activation.
+
+The importer reads the exterior and interior Mad3D_SW 2.3 meshes of Defiant (32), Akira (34), Galaxy (36), Deep Space Nine (38), B’rel (41), Vor’cha (43) and Negh’Var (52). The [USS Achilles](mods/legacy/achilles/Achilles.blend) (31) and [USS Yeager](mods/legacy/sabre/Sabre.blend) (55) were modelled separately in Blender from the supplied orthographic and perspective references. The [Galor](mods/legacy/galor/Galor.blend) (39) uses a custom Blender model based on the proportions and markings of the local Dominion Wars ship. The [Hideki](mods/legacy/hideki/Hideki.blend) (40) follows the supplied dorsal and side views. Its Blender dimensions are 85.78 × 60.14 × 12.43 m. At runtime it uses the scale and −Y bow direction of the archive model. Select 04 Achilles, 07 Galor or 14 Hideki under Flota and press A to inspect the full hull. Ships without a replacement keep their original geometry. The game keeps its simulation, weapons, hit detection and ship identities. Each tagged, aligned hull draws once across all its texture sheets. After a hit the mod keeps the exterior and projects each contact onto its triangles. Repeated or heavy impacts cut the plating to reveal the matching interior. The heat fades while the breach stays attached to the ship. Marks belong to one ship and its creation tick. Unidentified instances use the ordinary renderer.
+
+The GLSL port reads the original ambient, diffuse, specular and shininess values for each material. Each exterior uses a 4096 × 4096 atlas with 1024 × 1024 tiles for color, tangent-space normals, specular and glow. Smaller source maps are resampled. Diffuse alpha lights the windows and engines independently of the mission tint. A depth pass casts shadows across the hull. Both halves of the viewer share the camera and main light direction. The preview adds a soft fill from the camera side. The two distant lights leave room for up to six nearby flashes, with hot impacts taking priority over combat sprites. The port filters highlights and glow separately with the Legacy kernels, then combines them before the HUD. A soft roll-off preserves detail in bright reflections.
+
+The damage pass uses Legacy's scorch, melt, interior and interior glow maps with a local impact mask. Dominion Wars still handles shields and subsystem health. The Blender ships have painted registries. Dynamic registry decals and cloaking are omitted. The viewer check saves a split view for each replacement and measures silhouette overlap against the archive using the depth buffer. It compares shadows, bloom and the eighth light on Achilles, Galor, Hideki, Sabre and Galaxy at a fixed pose, verifies the light limit, then exercises hull damage and repair on each replacement.
+
+The importer stores local RPL1 files, source effects and a SHA-256 manifest under `.local/dominion-wars-usa/legacy-fleet/`. Keep this directory private. Set `DW_LEGACY_REBUILD=1` to regenerate it, optionally with `LEGACY_GAME` pointing to a prepared retail game directory.
+
+```bash
+ARM_ENGINE=/games/arm-engine python3 -B games/dominion-wars/mods/legacy/test_import.py
+./viewer.sh --game dominion-wars --legacy --check-legacy /tmp/fleet
+```
+
+The first command checks all four Blender exports and synthetic data, then compares the shader and reader with Scene3D. Omit the environment variable to skip the comparison. The second renders the eleven hulls with the local assets and checks single and repeated hits, rotation, critical damage and repair. It saves split, intact, breached and rotated views per group.
+
+### Editing the Sabre, Achilles, Galor and Hideki
+
+The game reads the bundled `Sabre.npz`, `Achilles.npz`, `Galor.npz` and `Hideki.npz` exports. Blender is only needed for editing. All four Blender 4.0 projects use metres with the bow toward +Y and +Z up. Choose Layout for the lit material preview or Modeling for solid editing. F12 renders the active camera with the studio lights and glow. The studio and cameras stay out of the game.
+
+With `--legacy`, the viewer and mission renderer use the [shared hull shader](src/sabre-material.inc) for groups 31, 39, 40 and 55. The specular map controls metal coverage and roughness. The mission sun tints the plating, while a cooler fill and reflections keep the panel edges visible. The Sabre and Achilles have blue warp lighting. The Galor casts amber light from its forward emitter and the engines on the trailing edges of its wings. The Hideki casts amber light from the nose and its lateral sensor arrays. If you move these parts in Blender, adjust their positions in the shader. The original warp overlay remains on the HUD portrait and any instance using the original mesh.
+
+Keep the Legacy UV layer and packed 1024 × 1024 maps. The scene property `atlas` supplies the prefix for `.Color`, `.Normal`, `.Specular` and `.Glow`. The Achilles, Galor and Hideki use their class names with an initial capital. The Sabre uses the default `Sabre`. RGB holds paint and the color alpha controls self-illumination. Meshes with a positive `armadura_m` custom property generate a recessed damage surface. Small fittings only need the exterior. The exporter evaluates visible render meshes and modifiers, including their world transforms.
+
+After saving your changes, regenerate the portable export from the RetroPrism root. This replaces the NPZ next to the blend file. The next launch with `--legacy` automatically repacks it with the local damage textures.
+
+```bash
+models=games/dominion-wars/mods/legacy
+ship=hideki/Hideki.blend  # also galor/Galor.blend, achilles/Achilles.blend or sabre/Sabre.blend
+blender -b --factory-startup --disable-autoexec "$models/$ship" --python-exit-code 1 -P "$models/sabre/export.py"
+./viewer.sh --game dominion-wars --legacy
+```
 
 ## Launch
 
@@ -36,11 +79,19 @@ The launcher looks for this path relative to the parent of the repository.
 Star Trek - Deep Space Nine - Dominion Wars (USA)/Star Trek - Deep Space Nine - Dominion Wars (USA).bin
 ```
 
-If your image is elsewhere, pass its quoted path to `./launch.sh` after any `--sabre` flag or set `DW_BIN` for either script. Relative paths start in your current working directory. On first launch, `prepare.py` checks the image and builds the game under `.local/dominion-wars-usa/` at the repository root. Later runs reuse the installation.
+If your image is elsewhere, pass its quoted path to `./launch.sh` after any `--sabre` flag or set `DW_BIN` for either script. Relative paths start in your current working directory. On first launch, `prepare.py` checks the image and builds the game under `.local/dominion-wars-usa/` at the repository root. When the i386 adapter sources change, the launcher uses the verified BIN to update just the executable. If the image is unavailable, the installed executable remains in use.
 
 To start the first mission, follow **New Game → Federation Alliance Missions → Fleet Setup → Sabre → Captain → Monique Bilecki → Launch Fleet**. The game is in English. The RetroPrism panels use Spanish labels.
 
 The Sabre test (`./launch.sh --sabre` or `./test-sabre.sh`) applies a yellow 1024 × 1024 grid to the hull and its thumbnail. Quit with **F12** and run `./launch.sh` to return to the normal texture pack.
+
+## Saved games
+
+During a mission, choose **Esc → Save Game**. Keep the suggested name or use Backspace and type a new name with letters and numbers. Click **Save**. To replace an existing save, select its row and confirm the overwrite. To resume from the main menu or the Escape menu, open **Load Game**, select the row and click **Load**.
+
+The adapter updates **AutoSave** every five minutes during a single-player battle, when you enter the Escape menu from battle, and when you close an active battle with **F12** or the window close button. Opening the Escape menu replaces the previous autosave. Use a different name to keep a permanent checkpoint.
+
+The original USA 1.01 game writes the mission state. The standard game, `--legacy` and `--hd-all` share the same `.sav` files under `.local/dominion-wars-usa/saves/`. Close the game before copying this directory for a backup. Manual saves and autosaves were tested by restarting the game and loading the first Federation mission.
 
 ## HD interface and text
 
@@ -131,7 +182,7 @@ This is a sampled event stream. Beam-only attacks, projectiles born and retired 
 
 Run `DW_PLASMA_DAMAGE=0 ./launch.sh --hd-all` for the visual effect alone. The viewer and the CPU fallback never deal plasma damage. The `DW_COMBAT_DAMAGE` switch controls projectile marks separately. Use `DW_TRACE=1` to log the dose and remaining shields and hull per ship.
 
-For installations predating plasma damage, rebuild both the i386 adapter and the renderer. Older builds that lack plasma feedback keep the storm visual only. Builds without camera matrices also fall back to the original gas geometry. From the repository root, replace the image path below with the path to your verified disc. This temporary build preserves existing settings and materials.
+For installations predating plasma damage or renderer frame pacing, rebuild both the i386 adapter and the renderer. If either component lacks pacing support, the adapter keeps its original frame limiter. Older builds that lack plasma feedback keep the storm visual only. Builds without camera matrices also fall back to the original gas geometry. From the repository root, replace the image path below with the path to your verified disc. This temporary build preserves existing settings and materials.
 
 ```bash
 set -e
@@ -328,7 +379,9 @@ Sparks and local flashes still use an estimate based on additive sprites overlap
 
 ### Telemetry and launch options
 
-F2 and F3 replace each other. Both start hidden. The graph shows up to 120 frame intervals with a 16.7 ms reference line. P95 is the 95th percentile of frame times. GPU and CPU submission timings cover game rendering before the overlays. Presentation time measures the buffer swap.
+Dominion Wars targets 60 FPS at 1920 × 1080. The renderer submits the frame, lets the GPU work during the wait and schedules the buffer swap on a steady 60 Hz timeline. After a long stall it resets the deadline to avoid a burst of short frames. This keeps the selected resolution, materials, effects and hull geometry intact. The HD radar and tactical wheel take some extra preparation at startup to reduce the pause when the mission opens.
+
+Use `DW_STATS=full ./launch.sh --game dominion-wars --hd-all` from the repository root to check frame times. F2 and F3 replace each other. Both start hidden by default. The graph shows up to 120 intervals between completed buffer swaps with a 16.7 ms reference line. P95 is the 95th percentile of frame times. GPU and CPU submission timings cover game rendering before the overlays. Presentation time measures the buffer swap.
 
 CPU and RAM figures cover the system. GPU load and VRAM cover the whole device. RetroPrism samples hardware every half second using NVML on NVIDIA or sysfs on AMD when it can identify a single GPU from the active vendor. A dash indicates a pending sample or unavailable sensor.
 
@@ -351,7 +404,7 @@ Each key has the form `widthxheight-SHA256.png` with a lowercase x and the origi
 
 ## Update the renderer
 
-To update only the renderer in an existing installation, close the game and run these commands from the **repository root**.
+For frame pacing, follow the [full adapter rebuild instructions](#combat-damage). To update only the renderer in an existing installation, close the game and run these commands from the **repository root**.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRETROPRISM_DOMINION=ON

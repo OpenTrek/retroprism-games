@@ -563,7 +563,17 @@ void Artwork::prepare(const Archive &a){
         std::vector<uint32_t> data(w*h);
         for(int y=0;y<im.h;++y)for(int x=0;x<im.w;++x)
             data[y*w+x]=rgba(im.pixels[y*im.w+x]);
-        sprites.emplace(retro::Mods::keyOf(data,w,h),Sprite{g,id,im.w,im.h});
+        auto key=retro::Mods::keyOf(data,w,h);
+        auto inserted=sprites.emplace(key,Sprite{g,id,im.w,im.h}).second;
+        // Trace the radar and tactical wheel before the simulation starts.
+        // Reuse only exact archive matches, once, then release the CPU copies.
+        if(inserted && ((g==191&&(id==2||id==23||id==26)) ||
+                        (g==187&&id<64) || (g==187&&id>=96&&id<=110))){
+            Image base{w,h,{}};
+            base.pixels.reserve(data.size());
+            for(auto c:data)base.pixels.push_back(rgba(c));
+            prepared.emplace(key,Panels{enlargeIcon(base),classic::rebuild(base,g,id)});
+        }
         // The engine reflects the upper shield segments vertically inside
         // their unpadded rectangle to make the lower bank.
         if((g==187||g==204)&&((id>=64&&id<=71)||(id>=80&&id<=87))){
@@ -890,7 +900,9 @@ bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &
     auto face=images.find(s.index);
     bool portrait=s.group==161&&face!=images.end();
     bool lettered=s.group==188||s.group==189||s.group==205||s.group==206;
-    auto out=portrait?Image{w*scale,h*scale,std::vector<uint32_t>(w*h*scale*scale)}
+    auto cached=prepared.extract(key);
+    auto out=cached?std::move(cached.mapped().standard):
+             portrait?Image{w*scale,h*scale,std::vector<uint32_t>(w*h*scale*scale)}
                      :enlargeIcon(base,lettered);
     if(lettered)control(out,base,s.group,s.index);
     bool navigation=((s.group==182||s.group==199)&&
@@ -907,7 +919,7 @@ bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &
     // Keep both versions resident so F1 can switch mid-mission without
     // asking the game to resend a texture or changing its coordinates.
     if(original){
-        auto hd=classic::rebuild(base,s.group,s.index);
+        auto hd=cached?std::move(cached.mapped().classic):classic::rebuild(base,s.group,s.index);
         if(!hd.pixels.empty()){
             if(lettered)control(hd,base,s.group,s.index);
             if(navigation){

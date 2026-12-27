@@ -3,8 +3,11 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <errno.h>
+#ifndef RP_AUDIO_TITLE
+#define RP_AUDIO_TITLE "Dominion Wars"
+#endif
 int main(void){
-    SDL_SetHint(SDL_HINT_APP_NAME,"Dominion Wars");
+    SDL_SetHint(SDL_HINT_APP_NAME,RP_AUDIO_TITLE);
     if(SDL_Init(SDL_INIT_AUDIO)<0)goto fail;
     SDL_AudioSpec spec={.freq=44100,.format=AUDIO_S16LSB,.channels=2,.samples=512};
     SDL_AudioDeviceID dev=SDL_OpenAudioDevice(NULL,0,&spec,NULL,0);

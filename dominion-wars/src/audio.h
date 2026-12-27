@@ -55,7 +55,7 @@ static void mixVoice(Voice *v,float *mix){
     if(!v->playing||!v->data)return;
     U n=v->size/v->pcm.align;
     double step=(double)v->freq/RATE;
-    for(int i=0;i<BLOCK;i++){
+    for(U i=0;i<BLOCK;i++){
         if(v->pos>=n){
             if(!v->loop){v->playing=0;v->pos=0;break;}
             v->pos=fmod(v->pos,n);
@@ -71,6 +71,7 @@ static void mixVoice(Voice *v,float *mix){
     }
 }
 static void *speaker(void *unused){
+    (void)unused;
     unsigned block=0;
     int peak=0;
     for(;;){
@@ -79,7 +80,7 @@ static void *speaker(void *unused){
         pthread_mutex_lock(&gate);
         for(Voice *v=voices;v;v=v->next)mixVoice(v,mix);
         pthread_mutex_unlock(&gate);
-        for(int i=0;i<BLOCK*2;i++){
+        for(U i=0;i<BLOCK*2;i++){
             int s=clampi((int)(mix[i]*master),-32768,32767);
             if(abs(s)>peak)peak=abs(s);
             out[i]=s;
@@ -89,7 +90,7 @@ static void *speaker(void *unused){
         // the simulation can finish each line of dialogue.
         if(output<0){usleep(BLOCK*1000000/RATE);continue;}
         int done=0;
-        while(done<sizeof(out)){
+        while(done<(int)sizeof(out)){
             int w=write(output,(B*)out+done,sizeof(out)-done);
             if(w<0&&errno==EINTR)continue;
             if(w<=0){
@@ -116,16 +117,20 @@ static pid_t spawnAudio(char **argv,int in,int out){
     posix_spawn_file_actions_destroy(&act);
     return err?-1:pid;
 }
+#ifndef RP_AUDIO_OUTPUT
+#define RP_AUDIO_OUTPUT "./audio-output"
+#define RP_VOLUME "DW_VOLUME"
+#endif
 static int enableSound(void){
     if(started)return started>0;
     started=-1;
-    const char *vol=getenv("DW_VOLUME");
+    const char *vol=getenv(RP_VOLUME);
     if(vol)master=clampi(atoi(vol),0,100)/100.f;
     if(master==0)return 0;
     int fd[2];
     if(pipe2(fd,O_CLOEXEC))return 0;
     fcntl(fd[1],F_SETPIPE_SZ,4096);
-    char *args[]={"./audio-output",NULL};
+    char *args[]={RP_AUDIO_OUTPUT,NULL};
     pid_t pid=spawnAudio(args,fd[0],-1);
     close(fd[0]);
     if(pid<0){close(fd[1]);LOG("Falta el reproductor SDL2\n");return 0;}
@@ -208,7 +213,7 @@ static U handleSound(U method,U *r){
     case 1014:if(v->flags&1)memcpy(&v->pcm,P(a),16);break;
     case 1015:v->volume=clampi((int)a,-10000,0);levels(v);break;
     case 1016:v->pan=clampi((int)a,-10000,10000);levels(v);break;
-    case 1017:v->freq=a?clampi(a,100,200000):v->pcm.rate;break;
+    case 1017:v->freq=a?(U)clampi(a,100,200000):v->pcm.rate;break;
     case 1018:v->playing=0;break;
     case 1019:{
         // For 16-bit PCM the byte swap exhausts the counter and the game
@@ -229,4 +234,6 @@ U sound(U method,U *r){
     pthread_mutex_unlock(&gate);
     return result;
 }
+#ifndef RP_PCM_ONLY
 #include "tracks.h"
+#endif
