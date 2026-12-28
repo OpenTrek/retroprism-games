@@ -5,6 +5,7 @@ launcher opens and one a developer opens from a terminal are the same session.
 """
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,12 @@ def status(context):
     adapter, data = install / 'dominion', install / 'rs/bolts/ds9blt.blt'
     installed = adapter.is_file() and data.is_file()
     saves = sorted(path.name for path in (install / 'saves').glob('*.sav')) if installed else []
+    # The HD packs are built once from the player's own textures, which takes a
+    # while: doing it at preparation keeps it out of the way of starting a game.
+    baked = (install / 'materials').is_dir()
+    update = {'available': False}
+    if installed and context.options.get('hd') and not baked:
+        update = {'available': True, 'reason': 'hd-materials'}
     return {
         'installed': installed,
         'playable': installed and (install / 'renderer').is_file(),
@@ -40,7 +47,19 @@ def status(context):
         'needs_dump': not installed,
         'saves': len(saves),
         'missing': _missing(),
+        'update': update,
     }
+
+
+def _bake(context):
+    """Build the HD packs now, rather than in front of someone waiting to play."""
+    context.stage('bake', 0.0)
+    argv = ['/bin/bash', str(HERE / 'viewer.sh')]
+    if context.options.get('legacy-fleet'):
+        argv.append('--legacy')
+    argv.append('--bake-materials')
+    environment = {**os.environ, 'RETROPRISM_HOME': str(context.home), 'DW_HD_ALL': '1', 'DW_HUD_HD': '1'}
+    subprocess.run(argv, cwd=HERE, env=environment, check=True, stdout=sys.stderr)
 
 
 def prepare(context):
@@ -51,6 +70,8 @@ def prepare(context):
         if state['keeps_release']:
             context.stage('link', 0.0)
             disc.update(context.install, context.stage)
+        if context.options.get('hd'):
+            _bake(context)
         return
     missing = _missing()
     if missing:
@@ -64,25 +85,33 @@ def prepare(context):
         context.fail(WRONG_DUMP, str(error))
     except subprocess.CalledProcessError as error:
         context.fail(FAILED, f'{error.cmd[0]} failed while preparing the game')
+    if context.options.get('hd'):
+        try:
+            _bake(context)
+        except subprocess.CalledProcessError:
+            # The game is already playable; only the HD packs are missing.
+            context.note('The HD packs could not be built. The game is ready without them.')
 
 
-def _session(context, script, *flags):
+def _session(context, script, flags):
     if not status(context)['installed']:
         context.fail(NOT_PREPARED, 'Prepare the game from its disc image first.')
     environment = {'RETROPRISM_HOME': str(context.home)}
     if context.options.get('gl33'):
         environment['DW_GL33'] = '1'
-    argv = ['/bin/bash', str(HERE / script)]
-    if context.options.get('hd'):
-        argv.append('--hd-all')
-    if context.options.get('legacy-fleet'):
-        argv.append('--legacy')
-    return {'argv': argv + list(flags), 'environment': environment, 'directory': HERE}
+    return {'argv': ['/bin/bash', str(HERE / script), *flags], 'environment': environment, 'directory': HERE}
 
 
 def play(context):
-    return _session(context, 'launch.sh')
+    flags = []
+    if context.options.get('hd'):
+        flags.append('--hd-all')
+    if context.options.get('legacy-fleet'):
+        flags.append('--legacy')
+    return _session(context, 'launch.sh', flags)
 
 
 def view(context):
-    return _session(context, 'viewer.sh')
+    # The viewer reads its own saved settings and takes only --legacy, first.
+    flags = ['--legacy'] if context.options.get('legacy-fleet') else []
+    return _session(context, 'viewer.sh', flags)

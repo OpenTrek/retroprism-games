@@ -26,6 +26,7 @@ def status(context):
         'needs_dump': not installed,
         'saves': len(list((retail / 'saves').glob('*'))) if installed else 0,
         'missing': _missing(),
+        'update': {'available': False},
     }
 
 
