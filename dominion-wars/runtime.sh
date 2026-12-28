@@ -1,7 +1,7 @@
 # Sourced by both Dominion Wars entry points before changing directory.
 game=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$game/../.." && pwd)
-run="$root/.local/dominion-wars-usa"
+run="${RETROPRISM_HOME:-$root/.local}/dominion-wars-usa"
 export DW_MODS="${DW_MODS:-$game/mods}"
 
 prepare_game() {
@@ -16,7 +16,7 @@ prepare_game() {
 
 legacy_fleet() {
     local importer="$game/mods/legacy/import_fleet.py"
-    local source="${LEGACY_GAME:-$root/.local/star-trek-legacy-usa/retail/game}"
+    local source="${LEGACY_GAME:-${RETROPRISM_HOME:-$root/.local}/star-trek-legacy-usa/retail/game}"
     export DW_LEGACY_FLEET="$run/legacy-fleet"
     local manifest="$DW_LEGACY_FLEET/manifest.json"
     local group rebuild=${DW_LEGACY_REBUILD:-0}
