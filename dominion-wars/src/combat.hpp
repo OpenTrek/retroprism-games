@@ -30,6 +30,8 @@ struct Ship {
         axes[1]=c.cross(a)*(1/determinant);
         axes[2]=a.cross(b)*(1/determinant);
     }
+    // Neutral exposure for replacement hulls, below the highlight roll-off.
+    static constexpr float litHull=.62f;
     // A damaged BOLT section can change both its UVs and triangle count.
     // SHIP_POSE still supplies the exact X, Y and W rows. Recover Z from
     // screen depth = A + B / W, using the two most widely separated samples.
@@ -51,7 +53,10 @@ struct Ship {
             out.rows[3][k]=projection.rows[2][k];
             out.rows[2][k]=a*out.rows[3][k]+(k==3?b:0);
         }
-        for(int k=0;k<3;++k)out.tint[k]=float((points->color>>(16-8*k))&255)/255;
+        // Vertex-lit draws carry shading, not a mission tint. The first vertex
+        // would darken the whole hull and flicker with nearby flashes.
+        bool uniform=std::all_of(points,points+count,[&](auto &v){return v.color==points->color;});
+        for(int k=0;k<3;++k)out.tint[k]=uniform?float((points->color>>(16-8*k))&255)/255:litHull;
         return true;
     }
     V3 local(const retro::gl::Point &v)const{

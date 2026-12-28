@@ -51,6 +51,12 @@ inline V3 xyz(const float *v) {
     return {v[0], v[1], v[2]};
 }
 
+// Original section damage painted over a replacement hull.
+struct Coat {
+    GLuint texture = 0;
+    std::array<float, 3> low{}, scale{};
+};
+
 struct Flash {
     float x, y, q;
     V3 rgb;
@@ -72,7 +78,7 @@ class Mesh {
     Shadow shadow;
     V3 origin{};
     GLuint shader = 0, vao = 0, buffers[2]{}, texture = 0;
-    unsigned count = 0, innerCount = 0;
+    unsigned count = 0, decalCount = 0, innerCount = 0;
     GLuint damageTexture = 0;
     float radius = 0;
     catalog::Model picking;
@@ -114,7 +120,9 @@ uniform mat4 sunMatrix;
 uniform bool castShadow;
 uniform int scarCount, effects;
 uniform float hullRadius;
-uniform bool interior;
+uniform bool interior, decal, coated;
+uniform sampler3D coatMap;
+uniform vec3 coatLow, coatScale;
 uniform vec4 scars[56]; // up to 24 hits and four section previews, two rows apiece
 layout(location=0) out vec4 result;
 layout(location=1) out vec4 emission;
@@ -126,7 +134,15 @@ layout(location=2) out vec4 selectedLight;
 void main(){
     vec3 power=vec3(0.),halo=vec3(0.);
     vec3 color=vec3(0.);
-    if(!interior){
+    vec4 coat=coated&&!interior?texture(coatMap,(localPoint-coatLow)*coatScale):vec4(0.);
+    if(decal){
+        if(coat.a>.35)discard;
+        float slot=floor(uv.z+.5);
+        vec2 base=vec2(mod(slot,2.),floor(slot*.5));
+        vec4 ink=texture(maps,(base+clamp(uv.xy,.002,.998))*.25);
+        if(ink.a<.5)discard;
+        color=ink.rgb*.5+.012;
+    }else if(!interior){
         vec3 clip=(sunMatrix*vec4(localPoint,1.)).xyz;
         float shadow=castShadow?legacyVisibility(sunMap,clip,dot(normalize(norm),lights.at[0].xyz)):1.;
 #ifdef BLENDER_HULL
@@ -137,6 +153,15 @@ void main(){
     }
     vec3 hot=vec3(0.);
     float exposed=0.;
+    if(!decal&&coat.a>.01){
+        // The original texel, lit like the plating it replaces.
+        float cover=smoothstep(.02,.6,coat.a);
+        float light=clamp(dot(color,vec3(.3,.59,.11))*1.3+.45,0.,1.25);
+        color=mix(color,coat.rgb*light,cover);
+        power*=1.-cover;halo*=1.-cover;
+        float fire=clamp((coat.r-max(coat.g,coat.b)-.12)*3.,0.,1.);
+        hot+=vec3(1.,.3,.03)*(fire*cover*.6);
+    }
     for(int i=0;i<scarCount;++i){
         vec4 hit=scars[2*i], axis=scars[2*i+1];
         vec3 d=(localPoint-hit.xyz)/hit.w;
@@ -210,6 +235,15 @@ void main(){
         origin = xyz(center);
         shadow.init(ctx);
         count = pack.indices.size();
+        // The importer marks decal slots in the first material coefficient.
+        const unsigned tile = pack.side / 4;
+        while (pack.side == 4096 && decalCount < count) {
+            unsigned slot = pack.vertices[pack.indices[count - decalCount - 1]].tex[2];
+            if (pack.bgra[4 * (size_t(tile) * pack.side + tile + 3 * slot) + 3] != 255)
+                break;
+            ++decalCount;
+        }
+        count -= decalCount;
         innerCount = inner.indices.size();
         for (auto i : inner.indices)
             pack.indices.push_back(i + pack.vertices.size());
@@ -318,7 +352,7 @@ void main(){
     }
     // Both passes use the same model transform and depth buffer.
     unsigned draw(const HullPose &pose, int width, int height, bool write, const Scars &marks,
-                  const Lighting &lighting) const {
+                  const Lighting &lighting, const Coat &coat = {}) const {
         GLint old, program;
         glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old);
         glGetIntegerv(GL_CURRENT_PROGRAM, &program);
@@ -425,19 +459,44 @@ void main(){
             glBindTexture(GL_TEXTURE_2D, damageTexture);
             glActiveTexture(GL_TEXTURE0);
         }
+        // A 3D sampler needs its own unit even when nothing is bound.
+        glUniform1i(glGetUniformLocation(shader, "coatMap"), 3);
+        glUniform1i(glGetUniformLocation(shader, "coated"), coat.texture != 0);
+        GLint previousCoat = 0;
+        if (coat.texture) {
+            glUniform3fv(glGetUniformLocation(shader, "coatLow"), 1, coat.low.data());
+            glUniform3fv(glGetUniformLocation(shader, "coatScale"), 1, coat.scale.data());
+            glActiveTexture(GL_TEXTURE3);
+            glGetIntegerv(GL_TEXTURE_BINDING_3D, &previousCoat);
+            glBindTexture(GL_TEXTURE_3D, coat.texture);
+            glActiveTexture(GL_TEXTURE0);
+        }
         auto pass = glGetUniformLocation(shader, "interior");
         bool open = marks.breach && (marks.effects & damage::Structure);
         if (open) {
             glUniform1i(pass, 1);
             glDrawElements(GL_TRIANGLES, innerCount, GL_UNSIGNED_INT,
-                           reinterpret_cast<void *>(size_t(count) * 4));
+                           reinterpret_cast<void *>(size_t(count + decalCount) * 4));
         }
         glUniform1i(pass, 0);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
+        if (decalCount) {
+            // Registry marks sit almost flush with the plating.
+            glUniform1i(glGetUniformLocation(shader, "decal"), 1);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(-1.f, -2.f);
+            glDrawElements(GL_TRIANGLES, decalCount, GL_UNSIGNED_INT, reinterpret_cast<void *>(size_t(count) * 4));
+            glDisable(GL_POLYGON_OFFSET_FILL);
+            glUniform1i(glGetUniformLocation(shader, "decal"), 0);
+        }
         if (marks.count) {
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D, previous);
             glActiveTexture(GL_TEXTURE0);
+        }
+        if (coat.texture) {
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_3D, previousCoat);
         }
         glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, previousDepth);

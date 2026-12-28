@@ -12,6 +12,8 @@ from PIL import Image
 
 FLEET = {32: "f_defiant", 34: "f_akira", 36: "f_galaxy", 38: "f_ds9",
          41: "k_brel", 43: "k_vorcha", 52: "k_neghvar"}
+# Registry overlays: a separate alpha-tested node with a color map only.
+DECALS = {32: b"stlogo"}
 BLENDER_MODELS = {31: Path(__file__).with_name("achilles")/"Achilles.npz",
                   39: Path(__file__).with_name("galor")/"Galor.npz",
                   40: Path(__file__).with_name("hideki")/"Hideki.npz",
@@ -87,7 +89,7 @@ def surface(data, start, end, arrays, properties=None):
     return np.column_stack((pos[p], normal[n], uv[t])), indices, tuple(maps[i] for i in (0, 1, 2, 4)), cursor+6*count
 
 
-def geometry(data, interior, properties=None):
+def geometry(data, interior, properties=None, decal=None):
     require(data.startswith(b"Mad3D_SW\0\0\x33\x33\x03\x40"), "expected Mad3D_SW 2.3")
     nodes = [(m.end()+2+len(m[2]), m[2]) for m in NODE.finditer(data) if len(m[2]) == m[1][0]]
     vertices, indices, materials = [], [], []
@@ -98,7 +100,7 @@ def geometry(data, interior, properties=None):
             continue
         flags, _, npos, nn, nuv, parts = struct.unpack_from("<I5H", data, p+58)
         is_interior = flags == 16 and node.startswith(b"in_")
-        if not (is_interior if interior else flags == 18):
+        if not (node == decal if decal else is_interior if interior else flags == 18):
             continue
         rotation = np.array(transform[:9]).reshape(3, 3)
         offset = p+72
@@ -125,7 +127,7 @@ def geometry(data, interior, properties=None):
     return v, np.concatenate(indices), materials
 
 
-def hull(data, properties=None):
+def hull(data, properties=None, decal=None):
     v, idx, materials = geometry(data, False, properties)
     xyz = v[:, :3]
     center = (xyz.min(axis=0)+xyz.max(axis=0))/2
@@ -144,6 +146,16 @@ def hull(data, properties=None):
     require(np.abs(inner[:, :3]).max() <= 1.001, "interior outside hull bounds")
     inner[:, 3:6] /= np.linalg.norm(inner[:, 3:6], axis=1, keepdims=True)
     require(np.isfinite(inner).all(), "invalid interior normals")
+    if decal:
+        # Keep the overlay last so the renderer can draw it after the hull.
+        ink, more, logo = geometry(data, False, None, decal)
+        require(len(logo) == 1 and len(materials) < 3, "unexpected decal")
+        ink[:, :3] = (ink[:, :3]-center)/radius
+        ink[:, 3:6] /= np.linalg.norm(ink[:, 3:6], axis=1, keepdims=True)
+        ink[:, 8] = len(materials)
+        idx = np.concatenate((idx, more+len(v)))
+        v = np.concatenate((v, ink)).astype("<f4")
+        materials.append(logo[0])
     return (v, idx, materials), (inner, faces)
 
 
@@ -152,7 +164,8 @@ def atlas_for(game, materials, grid, properties=None):
     side = tile*2*grid
     atlas = np.zeros((side, side, 4), dtype="u1")
     for slot, maps in enumerate(materials):
-        require(all(maps[:3]), "incomplete hull material")
+        decal = properties is not None and maps[0] and not any(maps[1:])
+        require(all(maps[:3]) or decal, "incomplete hull material")
         for layer, texture in enumerate(maps):
             if not texture:
                 continue
@@ -175,6 +188,10 @@ def material_pixels(atlas, materials, properties):
     require(len(materials) <= 3, "no space for material table")
     tile = len(atlas)//4
     for slot, maps in enumerate(materials):
+        if not any(maps[1:]):
+            # An opaque first coefficient marks a decal. Hull slots leave it clear.
+            atlas[tile, tile+slot*3] = 0, 0, 0, 255
+            continue
         ambient, diffuse, specular, exponent = properties[maps[0]]
         values = np.array([ambient, diffuse, specular])
         require(np.all((0 <= values) & (values <= 1)) and 0 < exponent <= 255, "material range")
@@ -240,7 +257,7 @@ def main():
     for group, name in FLEET.items():
         data = (args.game/"m3d"/(name+".m3d")).read_bytes()
         properties = {}
-        (v, idx, maps), (inner, faces) = hull(data, (material_table(data), properties))
+        (v, idx, maps), (inner, faces) = hull(data, (material_table(data), properties), DECALS.get(group))
         models[group] = write_pack(args.output/f"{group}.rpl", v, idx, atlas_for(args.game, maps, 2, properties))
         models[group].update(model=name, maps=maps, materials=properties, tile=1024,
                              interior=write_pack(interiors/f"{group}.rpl", inner, faces, damage_atlas))

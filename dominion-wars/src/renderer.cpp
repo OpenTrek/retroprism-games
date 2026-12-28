@@ -15,6 +15,7 @@
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
 #include "legacy.hpp"
+#include "legacy-damage.hpp"
 #include <sys/socket.h>
 #include <algorithm>
 #include <cmath>
@@ -183,6 +184,7 @@ static void run(SDL_Window *win){
         sabre::Settings lights;
         std::unique_ptr<hull::Model> ship;
         std::unique_ptr<legacy::Mesh> replacement;
+        legacy::SectionDamage damage;
     };
     Style fleet[hd::Count];
     const bool legacyFleet=getenv("DW_LEGACY_FLEET")!=nullptr;
@@ -217,8 +219,11 @@ static void run(SDL_Window *win){
             if(fleet[i].replacement){
                 fprintf(stderr,"Legacy %s: %u triangles\n",hd::names[i],fleet[i].replacement->triangles());
                 // Stock textures are swapped independently on the four sections.
+                fleet[i].damage.match(fleet[i].replacement->surface());
+                fleet[i].damage.add(fleet[i].ship->source,fleet[i].ship->source,0);
                 for(unsigned stage=1;stage<=3;++stage){
                     auto damaged=archive->load(entry,{stage,stage,stage,stage});
+                    fleet[i].damage.add(fleet[i].ship->source,damaged,stage);
                     for(auto &img:damaged.images)if(img.w>1)
                         legacyDamageKeys.emplace(retro::Mods::keyOf(img.pixels,img.w,img.h),i);
                 }
@@ -238,6 +243,7 @@ static void run(SDL_Window *win){
     }
     archive.reset();
     std::unordered_map<GLuint,int> shipTextures,storm,shieldTextures,legacySheets;
+    std::unordered_map<GLuint,std::string> damageSheets;
     std::unordered_set<GLuint> sabreWarp;
     std::unordered_map<GLuint,int> materials;
     // Preload the first mission and private maps. Other fleet packs can
@@ -315,6 +321,7 @@ static void run(SDL_Window *win){
             art.invalidate(tex);
             shipTextures.erase(tex);
             legacySheets.erase(tex);
+            damageSheets.erase(tex);
             sabreWarp.erase(tex);
             storm.erase(tex);
             shieldTextures.erase(tex);
@@ -366,6 +373,7 @@ static void run(SDL_Window *win){
                 if(key=="64x64-2091f79dbe3748eab0698b1b2ff969bf21e7342b010986f55c2407b8949f2007")
                     sabreWarp.insert(tex);
                 auto damage=legacyDamageKeys.find(key);
+                if(damage!=legacyDamageKeys.end())damageSheets[tex]=key;
                 if(hd::ship(slot))legacySheets[tex]=hd::primary(slot);
                 else if(damage!=legacyDamageKeys.end())legacySheets[tex]=damage->second;
             }
@@ -441,6 +449,7 @@ static void run(SDL_Window *win){
                     retro::gl::HullPose pose;
                     const legacy::Mesh *mesh;
                     bool drawn=false;
+                    legacy::SectionDamage::Stages stages{};
                 };
                 std::unordered_map<unsigned,Instance> replacements;
                 std::vector<Point> station;
@@ -488,6 +497,16 @@ static void run(SDL_Window *win){
                     for(auto &v:station)v.color=station.front().color;
                     if(style.ship->alignment.fit(station.data(),station.size(),400,223,false,instance.pose))
                         replacements.emplace(hd::DS9,instance);
+                }
+                // Collect the damage stage of every section before drawing.
+                if(!replacements.empty())for(const Draw &d:draws){
+                    unsigned key=legacyKey(d);
+                    auto it=replacements.find(key);
+                    if(it==replacements.end())continue;
+                    auto sheet=damageSheets.find(d.texture);
+                    if(sheet!=damageSheets.end())
+                        fleet[key%hd::Count].damage.read(sheet->second,vertices.data()+d.offset,
+                                                         d.cmd.count,it->second.stages);
                 }
                 battle.resolve(draws,vertices,seconds);
                 legacy::Lighting illumination;
@@ -682,11 +701,17 @@ static void run(SDL_Window *win){
                                 legacy::Scars marks;
                                 if(owner)for(auto &hit:owner->hits.scars)
                                     marks.add(hit,{},owner->scale,seconds);
-                                auto inner=instance.mesh->draw(instance.pose,800,600,c.flags&retro::gl::WriteDepth,marks,illumination);
+                                auto &sections=fleet[it->first%hd::Count].damage;
+                                legacy::Coat coat{sections.texture(instance.stages),sections.low,sections.scale()};
+                                auto inner=instance.mesh->draw(instance.pose,800,600,c.flags&retro::gl::WriteDepth,
+                                                               marks,illumination,coat);
                                 instance.drawn=true;
                                 calls+=2+bool(inner);triangles+=2*instance.mesh->triangles()+inner;
-                                if(getenv("DW_TRACE"))fprintf(stderr,"Legacy draw %s slot %.0f scars %u interior %u\n",
-                                    hd::names[it->first%hd::Count],c.depth,marks.count,inner);
+                                if(getenv("DW_TRACE")){
+                                    auto &s=instance.stages;
+                                    fprintf(stderr,"Legacy draw %s slot %.0f scars %u interior %u stages %u%u%u%u\n",
+                                        hd::names[it->first%hd::Count],c.depth,marks.count,inner,s[0],s[1],s[2],s[3]);
+                                }
                             }
                         }else if(refined){
                             ship->ranges([&](unsigned image,unsigned first,unsigned count){
