@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 src=$(cd "$(dirname "$0")" && pwd)
-engine=${RETROPRISM_ENGINE:-$(cd "$src/../../.." && pwd)}
+engine=${RETROPRISM_ENGINE:-$(cd "$src/../../../retroprism" && pwd)}
 cd "$1"
 mkdir -p build
 cd build

@@ -22,7 +22,7 @@ FILES = {
 # The release executable is kept so the adapter can be rebuilt without the disc.
 EXECUTABLE = 'release/ds9dw.exe'
 # A packaged runtime ships its binaries here. A checkout compiles its own.
-PREBUILT = Path(os.environ.get('RETROPRISM_ENGINE') or ROOT.parents[1])/'prebuilt'
+PREBUILT = Path(os.environ.get('RETROPRISM_ENGINE') or ROOT.parents[1]/'retroprism')/'prebuilt'
 UNSHIELD = str(PREBUILT/'bin/unshield') if PREBUILT.is_dir() else 'unshield'
 
 

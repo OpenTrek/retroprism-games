@@ -3,7 +3,7 @@
 # it carries no release content, and that filling refuses the wrong input.
 set -eu
 src=$(cd -- "$(dirname "$0")/../src" && pwd)
-engine=${RETROPRISM_ENGINE:-$(cd -- "$src/../../.." && pwd)}
+engine=${RETROPRISM_ENGINE:-$(cd -- "$src/../../../retroprism" && pwd)}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"

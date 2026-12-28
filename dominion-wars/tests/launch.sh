@@ -3,15 +3,14 @@
 # disc, graphics context or user settings.
 set -eu
 source=$(cd -- "$(dirname "$0")/.." && pwd)
-repo=${RETROPRISM_ENGINE:-$(cd -- "$source/../.." && pwd)}
+repo=${RETROPRISM_ENGINE:-$(cd -- "$source/../../retroprism" && pwd)}
 unset RETROPRISM_ENGINE RETROPRISM_GAMES RETROPRISM_HOME
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 root="$tmp/RetroPrism test"
 mkdir -p "$root/games" "$root/runtime"
 cp "$repo"/{launch,viewer}.sh "$root/"
-cp "$repo/games/dispatch.sh" "$root/games/"
-cp "$repo/runtime/registry.py" "$root/runtime/"
+cp "$repo"/runtime/{dispatch.sh,registry.py} "$root/runtime/"
 cd "$tmp"
 
 reject() {

@@ -1,6 +1,6 @@
 # Sourced by both Dominion Wars entry points before changing directory.
 game=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-root=${RETROPRISM_ENGINE:-$(cd -- "$game/../.." && pwd)}
+root=${RETROPRISM_ENGINE:-$(cd -- "$game/../../retroprism" && pwd)}
 run="${RETROPRISM_HOME:-$root/.local}/dominion-wars-usa"
 export DW_MODS="${DW_MODS:-$game/mods}"
 # A packaged runtime carries its binaries and never compiles anything.

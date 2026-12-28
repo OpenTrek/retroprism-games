@@ -32,7 +32,7 @@ The damage pass uses Legacy's scorch, melt, interior and interior glow maps with
 The importer stores local RPL1 files, source effects and a SHA-256 manifest under `.local/dominion-wars-usa/legacy-fleet/`. Keep this directory private. Set `DW_LEGACY_REBUILD=1` to regenerate it, optionally with `LEGACY_GAME` pointing to a prepared retail game directory.
 
 ```bash
-ARM_ENGINE=/games/arm-engine python3 -B games/dominion-wars/mods/legacy/test_import.py
+ARM_ENGINE=/games/arm-engine python3 -B ../retroprism-games/dominion-wars/mods/legacy/test_import.py
 ./viewer.sh --game dominion-wars --legacy --check-legacy /tmp/fleet
 ```
 
@@ -49,7 +49,7 @@ Keep the Legacy UV layer and packed 1024 × 1024 maps. The scene property `atlas
 After saving your changes, regenerate the portable export from the RetroPrism root. This replaces the NPZ next to the blend file. The next launch with `--legacy` automatically repacks it with the local damage textures.
 
 ```bash
-models=games/dominion-wars/mods/legacy
+models=../retroprism-games/dominion-wars/mods/legacy
 ship=cargo/Freighter.blend  # or strike/Strike.blend, warship/Warship.blend, fighter/Fighter.blend, steamrunner/Steamrunner.blend, hideki/Hideki.blend, galor/Galor.blend, achilles/Achilles.blend, sabre/Sabre.blend
 blender -b --factory-startup --disable-autoexec "$models/$ship" --python-exit-code 1 -P "$models/sabre/export.py"
 ./viewer.sh --game dominion-wars --legacy
@@ -57,9 +57,9 @@ blender -b --factory-startup --disable-autoexec "$models/$ship" --python-exit-co
 
 ## Launch
 
-From the repository root, use `./launch.sh --game dominion-wars` or `./viewer.sh --game dominion-wars`. You can omit `--game dominion-wars` when this is the only profile.
+From the RetroPrism folder, use `./launch.sh --game dominion-wars` or `./viewer.sh --game dominion-wars`. You can omit `--game dominion-wars` when this is the only profile.
 
-The following commands run directly from `games/dominion-wars/`. Choose one per session.
+The following commands run directly from this folder. Choose one per session.
 
 ```bash
 ./launch.sh
@@ -67,7 +67,7 @@ The following commands run directly from `games/dominion-wars/`. Choose one per 
 ./viewer.sh
 ```
 
-To enable all available HD effects for one session, run `./launch.sh --game dominion-wars --hd-all` from the repository root. Use `DW_STATS=full` before the command for telemetry. The launcher builds missing material packs without opening the viewer. The first run can take longer.
+To enable all available HD effects for one session, run `./launch.sh --game dominion-wars --hd-all` from the RetroPrism folder. Use `DW_STATS=full` before the command for telemetry. The launcher builds missing material packs without opening the viewer. The first run can take longer.
 
 This preset enables the HD HUD, combat damage, all 17 F1 modules, bicubic filtering and all seven global planet effects. Earth and Badland Moon get all orbital effects supported by the active OpenGL version. All supported materials use all seven channels and prefer private 2K color maps at 1080p. All 15 ships and Deep Space Nine use level 3 hull subdivision for this session. Hull and lighting effects keep their configured strengths. The preset also enables Badlands plasma damage. Set `DW_PLASMA_DAMAGE=0` to keep the storm purely visual.
 
@@ -135,7 +135,7 @@ For an installation made before this feature, [update the renderer](#update-the-
 
 ## Model viewer
 
-Run `./viewer.sh` from `games/dominion-wars/` or `./viewer.sh --game dominion-wars` from the repository root. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
+Run `./viewer.sh` from this folder or `./viewer.sh --game dominion-wars` from the RetroPrism folder. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
 
 The catalog includes 15 planets and moons, counting the shattered planet, 31 ships and 12 stations, docks and platforms. The viewer reads original triangle indices, positions, normals, UVs and indexed textures, including the intact ship parts at the first level of detail. It uses the same RGB555 conversion, replacement PNG lookup and OpenGL texture sampling as the game. The camera, background and lighting are independent. L approximates the first mission's warm tint. The fleet damage preview runs independently of combat.
 
@@ -175,7 +175,7 @@ To verify the catalog, run `./viewer.sh --check /tmp/retroprism` with a display 
 
 ### Effects viewer
 
-Use the **FX** tab or **B**. To start on a particular scene, run `./viewer.sh --badlands` or `./viewer.sh --shields` from the repository root. Both comparisons work with `DW_GL33=1` and leave gameplay and saved settings unchanged.
+Use the **FX** tab or **B**. To start on a particular scene, run `./viewer.sh --badlands` or `./viewer.sh --shields` from the RetroPrism folder. Both comparisons work with `DW_GL33=1` and leave gameplay and saved settings unchanged.
 
 - **1 · Badlands** compares a preview composed from the four local BOLT group 141 textures with animated plasma columns, turbulent cloud layers and horizon light. Both sides use the same preview camera. Use **← / →** to turn and **W / S** to fly forward or backward. **Space** freezes the plasma while the camera remains movable. **R** restores the starting view. The base scene illustrates the original layers without replaying the mission camera.
 - **2 · Shield impact** plays the 11 local group 145 frames over the Sabre. The enhanced side adds a curved energy wave, a flash and a fading rim. Click inside the projected shield to move the strike. **F** switches between Federation and Dominion effects.
@@ -199,7 +199,7 @@ For installations predating plasma damage or renderer frame pacing, rebuild both
 ```bash
 set -e
 stage=$(mktemp -d)
-python3 games/dominion-wars/prepare.py "/path/to/Dominion Wars.bin" "$stage/game"
+python3 ../retroprism-games/dominion-wars/prepare.py "/path/to/Dominion Wars.bin" "$stage/game"
 install -m755 "$stage/game"/{renderer,model-viewer,dominion} .local/dominion-wars-usa/
 ./viewer.sh --game dominion-wars --bake-materials
 ```
@@ -273,7 +273,7 @@ Run `./viewer.sh --bake-2k` to create missing 2048 × 2048 copies alongside the 
 
 The first viewer run builds local 2048 × 2048 packs from your archive. You can also run `./viewer.sh --bake-materials` without a display. The baker skips existing directories. The packs live under `.local/dominion-wars-usa/materials/`. Keep them private. The baked maps estimate material properties from color and procedural detail. Cloud cover, light placement and water boundaries are approximate.
 
-To customize a pack, copy its directory to `games/dominion-wars/mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth, Bajor and Cardassia use the metallic channel as their ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
+To customize a pack, copy its directory to `mods/materials/<model>/` using the original directory name. Keep the original hash in `material.json`, version 1 and the square image size (256–4096). Supply matching PNGs named `diffuse`, `normal`, `roughness`, `metallic`, `ao`, `height` and `emission`. Earth, Bajor and Cardassia use the metallic channel as their ocean mask. The original draw controls alpha. A direct PNG in `mods/textures` takes priority over the entire pack.
 
 For built-in fleet packs other than the Sabre, the viewer and renderer derive light masks from the original UV sheets on load. The Galaxy limits illuminated windows to the outer saucer rows and keeps the bridge plating and registry stripe dark. Active lighting channels replace their F7 emission to prevent double lighting. Existing local packs work without rebaking. Custom material packs under `DW_MODS` keep their own emission maps.
 
@@ -418,7 +418,7 @@ Sparks and local flashes still use an estimate based on additive sprites overlap
 
 Dominion Wars targets 60 FPS at 1920 × 1080. The renderer submits the frame, lets the GPU work during the wait and schedules the buffer swap on a steady 60 Hz timeline. After a long stall it resets the deadline to avoid a burst of short frames. This keeps the selected resolution, materials, effects and hull geometry intact. The HD radar and tactical wheel take some extra preparation at startup to reduce the pause when the mission opens.
 
-Use `DW_STATS=full ./launch.sh --game dominion-wars --hd-all` from the repository root to check frame times. F2 and F3 replace each other. Both start hidden by default. The graph shows up to 120 intervals between completed buffer swaps with a 16.7 ms reference line. P95 is the 95th percentile of frame times. GPU and CPU submission timings cover game rendering before the overlays. Presentation time measures the buffer swap.
+Use `DW_STATS=full ./launch.sh --game dominion-wars --hd-all` from the RetroPrism folder to check frame times. F2 and F3 replace each other. Both start hidden by default. The graph shows up to 120 intervals between completed buffer swaps with a 16.7 ms reference line. P95 is the 95th percentile of frame times. GPU and CPU submission timings cover game rendering before the overlays. Presentation time measures the buffer swap.
 
 CPU and RAM figures cover the system. GPU load and VRAM cover the whole device. RetroPrism samples hardware every half second using NVML on NVIDIA or sysfs on AMD when it can identify a single GPU from the active vendor. A dash indicates a pending sample or unavailable sensor.
 
@@ -444,10 +444,10 @@ Each key has the form `widthxheight-SHA256.png` with a lowercase x and the origi
 
 ## Update the renderer
 
-For frame pacing, follow the [full adapter rebuild instructions](#combat-damage). To update only the renderer in an existing installation, close the game and run these commands from the **repository root**.
+For frame pacing, follow the [full adapter rebuild instructions](#combat-damage). To update only the renderer in an existing installation, close the game and run these commands from the **RetroPrism folder**.
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRETROPRISM_GAME_DIRS=games/dominion-wars
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRETROPRISM_GAME_DIRS=../retroprism-games/dominion-wars
 cmake --build build --target renderer -j4
 install -m755 build/renderer .local/dominion-wars-usa/renderer
 ```

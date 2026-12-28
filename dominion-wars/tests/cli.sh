@@ -2,7 +2,7 @@
 # What the launcher sees of Dominion Wars before any disc image is given.
 set -eu
 game=$(cd -- "$(dirname "$0")/.." && pwd)
-repo=${RETROPRISM_ENGINE:-$(cd -- "$game/../.." && pwd)}
+repo=${RETROPRISM_ENGINE:-$(cd -- "$game/../../retroprism" && pwd)}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export RETROPRISM_HOME="$tmp/home" RETROPRISM_GAMES="$game"

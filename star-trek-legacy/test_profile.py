@@ -83,7 +83,7 @@ class LegacyTests(unittest.TestCase):
 
     def test_launcher_has_no_viewer(self):
         here = Path(__file__).resolve().parent
-        engine = Path(os.environ.get('RETROPRISM_ENGINE') or here.parents[1])
+        engine = Path(os.environ.get('RETROPRISM_ENGINE') or here.parents[1] / 'retroprism')
         with tempfile.TemporaryDirectory() as tmp:
             answer = subprocess.run([sys.executable, '-B', engine / 'runtime/cli.py', 'view', '--game', 'star-trek-legacy'],
                                     env={**os.environ, 'RETROPRISM_GAMES': str(here), 'RETROPRISM_HOME': tmp}, capture_output=True)

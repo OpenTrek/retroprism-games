@@ -29,8 +29,8 @@ The experimental marker keeps `./launch.sh` and `./viewer.sh` pointed at Dominio
 ## Diagnostics
 
 ```bash
-./games/star-trek-legacy/run.sh --inspect "/path/to/game.iso"
-./games/star-trek-legacy/run.sh --prepare "/path/to/game.iso"
+../retroprism-games/star-trek-legacy/run.sh --inspect "/path/to/game.iso"
+../retroprism-games/star-trek-legacy/run.sh --prepare "/path/to/game.iso"
 ./launch.sh --game star-trek-legacy --check
 ./launch.sh --game star-trek-legacy --check-mission
 ./launch.sh --game star-trek-legacy --trace
@@ -64,4 +64,4 @@ The i386 host supplies a limited Win32 runtime for this release. It routes threa
 
 A 64-bit SDL2 process receives Direct3D 9 geometry, shader bytecode, constants, textures and render state through a local socket. It uses MojoShader for the original 3D shaders and a separate OpenGL shader for menu and HUD geometry. The renderer requests a compatibility context from `RetroPrism::visual`. The other profiles keep their core contexts.
 
-Build the renderer separately with `-DRETROPRISM_GAME_DIRS=games/star-trek-legacy` and target `legacy-renderer`. CMake also searches `star-trek-legacy-usa/tools/usr` in `RETROPRISM_HOME`, or in `.local/`, for MojoShader. Run disc-free tests with `python3 -B games/star-trek-legacy/test_profile.py` or build with `-DRETROPRISM_TESTS=ON` and run CTest.
+Build the renderer separately with `-DRETROPRISM_GAME_DIRS=../retroprism-games/star-trek-legacy` and target `legacy-renderer`. CMake also searches `star-trek-legacy-usa/tools/usr` in `RETROPRISM_HOME`, or in `.local/`, for MojoShader. Run disc-free tests with `python3 -B ../retroprism-games/star-trek-legacy/test_profile.py` or build with `-DRETROPRISM_TESTS=ON` and run CTest.

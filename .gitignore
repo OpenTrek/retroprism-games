@@ -1,0 +1,20 @@
+__pycache__/
+/build*/
+*.log
+# Files from a disc, or made from one. They never belong here.
+*.exe
+*.bin
+*.cue
+*.cab
+*.iso
+*.blt
+*.BLT
+*.mis
+*.bmp
+/*/mods/textures/*
+!/*/mods/textures/.gitkeep
+/*/mods/materials/
+**/diffuse-4k.png
+**/diffuse-2k.png
+**/clouds-4k.png
+**/clouds-2k.png
