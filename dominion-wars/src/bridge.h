@@ -5,6 +5,7 @@
 #include <sys/wait.h>
 static FILE *gpu;
 static int channel;
+static int devMode; // DW_DEV: report the campaign position and accept jumps.
 static Input events[128];
 static U nextEvent,eventCount;
 static int receive(void *data,size_t n){
@@ -52,7 +53,8 @@ static int swapGPU(W *src){
         sendPacket((Packet){.op=MENU,.w=800,.h=600});
         fwrite(src,2,800*600,gpu);
     }
-    sendPacket((Packet){.op=SWAP,.id=PRESENT_PACED|(battle?PLASMA_FEEDBACK:0),.flags=battle});
+    sendPacket((Packet){.op=SWAP,.id=PRESENT_PACED|(battle?PLASMA_FEEDBACK:0),.flags=battle,
+                        .x=devMode?(int32_t)V(0x5ed514):0,.y=devMode?(int32_t)V(0x5ed518):0});
     nextEvent=0;
     if(fflush(gpu)||!receive(&eventCount,4))exit(3);
     plasmaActive=(eventCount&PLASMA_FEEDBACK)!=0;

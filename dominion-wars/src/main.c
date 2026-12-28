@@ -211,6 +211,8 @@ __asm__(".global _start\n_start: xor %ebp,%ebp; pop %esi; mov %esp,%ecx; and $-1
 int main(int argc,char **argv){
     trace=getenv("DW_TRACE")?atoi(getenv("DW_TRACE")):0;
     headless=0;
+    devMode=getenv("DW_DEV")!=NULL;
+    if(devMode)saveRoot="saves-dev";
     struct sigaction sa={.sa_sigaction=crash,.sa_flags=SA_SIGINFO};
     sigaction(SIGSEGV,&sa,NULL);sigaction(SIGFPE,&sa,NULL);sigaction(SIGILL,&sa,NULL);
     mallopt(M_MMAP_MAX,0);

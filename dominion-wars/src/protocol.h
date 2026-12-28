@@ -15,3 +15,6 @@ typedef struct {
     float depth; // CLEAR depth or DRAW one-based ship slot (zero for ordinary draws)
 } Packet;
 typedef struct { int32_t type, key, x, y; } Input;
+// Development panel request (DW_DEV): key is the campaign side, x the mission.
+enum { DevJump=0x8001 };
+enum { CampaignSides=2, CampaignMissions=10 };

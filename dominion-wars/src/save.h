@@ -45,9 +45,11 @@ static int saveName(const char *s){
     for(;*s;s++)if((B)*s<32)return 0;
     return 1;
 }
+// Development sessions keep their own slots so a jump never overwrites a game.
+static const char *saveRoot="saves";
 static int saveDirectory(int create){
-    if(create&&mkdir("saves",0700)&&errno!=EEXIST)return -1;
-    return open("saves",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    if(create&&mkdir(saveRoot,0700)&&errno!=EEXIST)return -1;
+    return open(saveRoot,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
 }
 // Resolve existing names without changing their displayed capitalization.
 static int saveLookup(int dir,const char *base,char *name,struct stat *st){

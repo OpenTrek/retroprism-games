@@ -53,6 +53,7 @@ static void display(W *src){
     XPutImage(disp,win,DefaultGC(disp,DefaultScreen(disp)),ximage,0,0,0,0,800,600);
     XFlush(disp);
 }
+#include "dev.h"
 static U virtualKey(KeySym k){
     if(k>='a'&&k<='z')return k-32;
     if(k<128)return k;
@@ -98,6 +99,7 @@ static U pollmsg(U *m,U remove){
     // game installs fresh callbacks when it enters the next state.
     if(V(0x4c99f4)==EscapeMenu && V(0x4c99f8)==1 &&
        !V(0x709158) && V(0x709100)==0x4022a0)V(0x709100)=0;
+    if(wndproc&&start)devApply();
     if(quit){quit=0;type=18;}
     else if(!start && wndproc){start=1;type=28;key=1;}
     else if(pendingChar){
@@ -107,6 +109,7 @@ static U pollmsg(U *m,U remove){
     else if(gpu&&nextEvent<eventCount){
         Input e=events[nextEvent++];
         if(e.type==18 || (e.type==KeyDown && e.key==123))closeGame();
+        if(e.type==DevJump){devRequest(e.key,e.x);return 0;}
         type=e.type;
         if(type==KeyDown||type==KeyUp){
             key=e.key&255;

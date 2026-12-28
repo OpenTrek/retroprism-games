@@ -93,6 +93,12 @@ The adapter updates **AutoSave** every five minutes during a single-player battl
 
 The original USA 1.01 game writes the mission state. The standard game, `--legacy` and `--hd-all` share the same `.sav` files under `.local/dominion-wars-usa/saves/`. Close the game before copying this directory for a backup. Manual saves and autosaves were tested by restarting the game and loading the first Federation mission.
 
+## Development panel
+
+Start with `./launch.sh --game dominion-wars --dev` to try campaign missions without playing the earlier ones. Add `--legacy` or `--hd-all` as usual. Press **F4** to list the ten missions of each side, then pick one with the arrows and **Enter** or click it. The game leaves the current screen through the main menu and opens the mission briefing. It works from the main menu, the briefing, Fleet Setup, a running battle and the pause menu with its dialogs.
+
+A jump starts a new campaign at that mission, with an empty fleet, 250000 credits and every captain of that side at rank 5, so rank never blocks a ship the mission allows. Development sessions save to `saves-dev/`, copied from `saves/` the first time, so your own slots and AutoSave stay untouched. The panel needs the OpenGL renderer.
+
 ## HD interface and text
 
 The OpenGL game renderer enables the HD interface by default. Start with `DW_HUD_HD=0 ./launch.sh` for the original nearest-neighbor presentation. The switch applies at startup and leaves the F1 settings, pointer coordinates and saved model presets unchanged.
@@ -360,13 +366,14 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 | Esc | Open the original mission pause menu or resume play. When the F1 graphics menu is open, Esc closes it first. |
 | F2 | Toggle the full telemetry panel. |
 | F3 | Toggle the FPS counter. |
+| F4 | Open or close the mission panel in a `--dev` session. |
 | F12 | Quit the game. |
 
 ### Graphics
 
 Open **F1**, press **→** for page 2 and use **↑ / ↓** and **Enter** to toggle each module. The existing `nebula` and `shields` keys keep their saved values. Both effects work with `DW_GL33=1` and are included in `--hd-all`.
 
-- **Badlands HD** identifies the storm from group 141 draws. The main camera's view and projection matrices place the cloud decks and plasma columns in world space. Each column has a fixed position and a swirling interior. Moving past one changes its apparent size and direction. The renderer clips the volume against opaque scene depth and leaves the HUD portrait alone. Ships crossing a column can take [plasma damage](#combat-damage).
+- **Badlands HD** identifies the storm from the cloud deck in group 141, which the campaign draws only in the first mission of each side. Other missions keep their original sky, and any local gas clouds from the same group stay where the game places them. The main camera's view and projection matrices place the cloud decks and plasma columns in world space. Each column has a fixed position and a swirling interior. Moving past one changes its apparent size and direction. The renderer clips the volume against opaque scene depth and leaves the HUD portrait alone. Ships crossing a column can take [plasma damage](#combat-damage).
 - **Impactos de escudo HD** uses the game's group 145 shield frames to select the faction color and time the wave. The renderer reconstructs the projected shield from its UV axes and subdivides the original 256 triangles into 4,096. The wave starts in the upper forward part of the shield because the draw command supplies no exact contact point. Unrecognized meshes, replacement textures and HUD portraits keep their normal rendering.
 - Press **P** with shields enabled to preview a repeating impact on the largest visible tagged ship. With no ship in view, the preview uses the center of the world view. Press **P** again or close F1 to stop. This preview leaves the simulation and hull damage unchanged.
 

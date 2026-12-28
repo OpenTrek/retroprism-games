@@ -11,6 +11,7 @@
 #include "sabre-lights.hpp"
 #include "sabre-hull.hpp"
 #include "visual/overlay.hpp"
+#include "devpanel.hpp"
 #include "visual/gl.hpp"
 #include "visual/post.hpp"
 #include "visual/mods.hpp"
@@ -106,13 +107,19 @@ static void findFlash(retro::gl::PostProcess &post,const std::vector<Draw> &draw
     }
 }
 
-static void input(SDL_Window *win,bool mission,retro::Overlay &overlay,uint32_t feedback){
+static void input(SDL_Window *win,bool mission,retro::Overlay &overlay,dw::DevPanel *dev,
+                  uint32_t feedback){
     int w,h;
     SDL_GetWindowSize(win,&w,&h);
     SDL_Event e;
     Input batch[128];
     uint32_t n=0;
     while(n<128 && SDL_PollEvent(&e)){
+        Input jump{};
+        if(dev&&dev->handle(win,e,jump)){
+            if(jump.type)batch[n++]=jump;
+            continue;
+        }
         if(overlay.handle(e))continue;
         if(e.type==SDL_QUIT)batch[n++]={18,0,0,0};
         if(e.type==SDL_KEYDOWN||e.type==SDL_KEYUP){
@@ -164,6 +171,8 @@ static void run(SDL_Window *win){
                            (getenv("DW_DETAIL")?retro::gl::Detail:0u);
     const unsigned initial=modules|(hdUI&&allHD?retro::Overlay::ClassicHUD:0u);
     retro::Overlay overlay(ctx,initial,getenv("DW_STATS"),allHD?nullptr:"dominion-wars",hdUI);
+    std::unique_ptr<dw::DevPanel> dev;
+    if(getenv("DW_DEV"))dev=std::make_unique<dw::DevPanel>();
     std::unique_ptr<retro::gl::PostProcess> post;
     legacy::Bloom fleetGlow;
     retro::Mods mods;
@@ -601,12 +610,16 @@ static void run(SDL_Window *win){
                     return litShip(d)&&(fleet[hd::primary(shipTextures.at(d.texture))].lights.mask&8);
                 });
                 bool processing=false,geometry=false,emitted=false,finished=false,stormDrawn=false;
-                // The core can leave the frustum during a camera orbit. Once a
-                // group 141 layer identifies the mission, keep the same field.
+                // Only the cloud deck (layer 3) surrounds the whole mission. The
+                // other group 141 sheets also build distant or local gas clouds
+                // under a clear sky. The deck can leave the frustum during a
+                // camera orbit, so keep the field once it identifies the mission.
                 if(!inBadlands)inBadlands=std::any_of(draws.begin(),draws.end(),[&](const Draw &d){
                     // The portrait can still see the storm while the main
                     // camera faces away. It never receives the HD world pass.
-                    return d.cmd.op==DRAW&&storm.count(d.texture);
+                    if(d.cmd.op!=DRAW)return false;
+                    auto it=storm.find(d.texture);
+                    return it!=storm.end()&&it->second==3;
                 });
                 bool plasma=false;
                 auto drawStorm=[&]{
@@ -623,7 +636,7 @@ static void run(SDL_Window *win){
                     if(!processing)return;
                     drawStorm();
                     unsigned layers=overlay.post();
-                    if(stormDrawn)layers&=~retro::gl::Nebula;
+                    if(stormDrawn||!inBadlands)layers&=~retro::gl::Nebula;
                     if(waves)layers&=~retro::gl::Shield;
                     if(waves&&overlay.previewHit()){
                         region(0,0,800,446,true);
@@ -840,6 +853,7 @@ static void run(SDL_Window *win){
                 pointers.clear();
             }
             overlay.finish(canvas,W,H,calls,triangles);
+            if(dev){dev->current(p.x,p.y);dev->draw(canvas,W,H);}
             if(capture&&(firstCapture||(p.flags&&(frame==100||frame==300)))){
                 firstCapture=false;
                 std::vector<unsigned char> data(W*H*4);
@@ -864,7 +878,7 @@ static void run(SDL_Window *win){
             }
             if((p.id&PLASMA_FEEDBACK)&&inBadlands&&fx&&(overlay.post()&retro::gl::Nebula))
                 feedback|=PLASMA_FEEDBACK;
-            input(win,p.flags,overlay,feedback);
+            input(win,p.flags,overlay,dev.get(),feedback);
             draws.clear();vertices.clear();camera.valid=false;
         }else throw std::runtime_error("protocolo");
     }
