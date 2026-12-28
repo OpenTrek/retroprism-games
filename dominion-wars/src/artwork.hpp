@@ -1,6 +1,8 @@
 #pragma once
 #include "motion.hpp"
+#include <filesystem>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace retro::gl {class Canvas;}
 namespace hud {
@@ -27,6 +29,9 @@ class Artwork {
         bool keyed=false;
         int inset=0;
         const char *signature=nullptr;
+        bool replaced=false; // Private HD art covers these pixels.
+        bool captioned=false; // The ship class is written over its corner.
+        bool caption(int i,int j)const{return captioned&&i<56&&j>=116;}
         bool chartLabel()const{
             return (image>=400&&image<416)||(image>=480&&image<488)||(image>=500&&image<505);
         }
@@ -37,8 +42,10 @@ class Artwork {
     std::unordered_map<std::string,Panels> prepared;
     std::map<int,catalog::Image> images;
     std::unordered_map<unsigned,unsigned> variants;
+    std::unordered_set<unsigned> pointers; // Textures holding a mission pointer.
     std::vector<Patch> patches;
     std::vector<size_t> visible;
+    std::vector<int> written; // Caption pixels left uncovered by ship art.
     std::vector<uint16_t> sky,readout;
     std::vector<TitleTrack> titles;
     std::vector<int> phases;
@@ -57,14 +64,22 @@ public:
     Artwork(const Artwork&)=delete;
     Artwork &operator=(const Artwork&)=delete;
     ~Artwork();
-    void prepare(const catalog::Archive &archive);
+    // remasters holds optional private ship, device and crew art.
+    void prepare(const catalog::Archive &archive,const std::filesystem::path &remasters={});
     bool upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &w,int &h,unsigned original=0);
     void invalidate(unsigned original);
     unsigned classicTexture(unsigned original)const;
+    bool pointer(unsigned texture)const{return pointers.count(texture);}
     void menu(std::vector<uint16_t> &frame,int w,int h);
     bool drawCursor(retro::gl::Canvas &canvas);
     unsigned overlay()const{return active?texture:0;}
 };
 catalog::Image traceTrim(const catalog::Image &image);
 catalog::Image enlargeIcon(const catalog::Image &image,bool lettering=false);
+catalog::Image thumbnail(const catalog::Image &shape,const catalog::Image &art);
+catalog::Image fitted(const catalog::Image &shape,const catalog::Image &original,
+                      const catalog::Image &art);
+// folder/name.png as premultiplied BGRA, only if it is a multiple of original.
+catalog::Image remaster(const std::filesystem::path &folder,const std::string &name,
+                        const catalog::Image &original);
 }

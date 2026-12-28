@@ -117,6 +117,12 @@ The adapter matches both factions' software pointers separately so a pointer can
 
 Unrecognized artwork, clipped pointers, movies and transitions without a complete match keep their original shapes. The CPU renderer and model viewer keep their existing interfaces. No animation or texture from the local archive is stored in the source tree.
 
+During a mission pause the game sends one flat 800 × 600 picture with the battle drawn by its software renderer. The HD interface keeps the last battle frame the renderer drew, without the pointer, and places only the original dialog windows over it. This covers the Escape menu and the dialogs opened from it. Pause screens with a full-screen background keep the original picture.
+
+Full-screen pictures can have private high resolution versions. Create `ui-hd/` in the run folder, `.local/dominion-wars-usa`. For each picture add `NAME.src.png`, an 800 × 600 copy of the original screen, and `NAME.png`, a 4:3 remaster aligned with it (1440 × 1080 matches the window). The renderer shows the remaster wherever the game's pixels still equal the source, so dialogs, text, pointers and animations draw over it. Keep both files out of the source tree.
+
+The ship, device and crew art in Fleet Setup can have private versions in the same `ui-hd/` folder. Name each ship `ship-001.png` to `ship-050.png` after its item in group 10; its thumbnails are built from the same file. Name each device `device-01.png` to `device-30.png`, after items 33 to 62 of group 12. Crew pictures are `crew-178-115.png` to `crew-178-117.png` and `crew-195-115.png` to `crew-195-117.png`, after their archive group and item. Each file must be a whole multiple of the original, from 2 to 8 times, with a transparent background. The inventory icons reuse the device art. The art appears only at the known Fleet Setup positions; anything the game draws elsewhere keeps the original, as does a missing or mismatched file.
+
 Set `DW_UI_TRACE=1` to log detected artwork. To capture the first presented frame, including menus, use `DW_CAPTURE_FIRST=1` together with `DW_CAPTURE`. These options are for renderer diagnostics.
 
 For an installation made before this feature, [update the renderer](#update-the-renderer) once.

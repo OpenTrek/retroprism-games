@@ -3,6 +3,7 @@
 #include "hud.hpp"
 #include "type.hpp"
 #include "chart.hpp"
+#include "plates.hpp"
 #include "visual/mods.hpp"
 #include "visual/gl.hpp"
 #include <cairo.h>
@@ -61,7 +62,7 @@ struct Surface {
     Surface(const Surface&)=delete;
     Surface &operator=(const Surface&)=delete;
 };
-void paint(cairo_t *cr,const Image &im,double x,double y,double w,double h,bool crop=false){
+void paint(cairo_t *cr,const Image &im,double x,double y,double w,double h,bool crop=false,bool fine=false){
     auto src=cairo_image_surface_create_for_data(
         reinterpret_cast<unsigned char*>(const_cast<uint32_t*>(im.pixels.data())),
         CAIRO_FORMAT_ARGB32,im.w,im.h,4*im.w);
@@ -72,7 +73,7 @@ void paint(cairo_t *cr,const Image &im,double x,double y,double w,double h,bool 
     cairo_translate(cr,x+(w-width)/2,y);
     cairo_scale(cr,width/im.w,h/im.h);
     cairo_set_source_surface(cr,src,0,0);
-    cairo_pattern_set_filter(cairo_get_source(cr),im.w>=w*3?CAIRO_FILTER_BILINEAR:CAIRO_FILTER_BEST);
+    cairo_pattern_set_filter(cairo_get_source(cr),!fine&&im.w>=w*3?CAIRO_FILTER_BILINEAR:CAIRO_FILTER_BEST);
     cairo_pattern_set_extend(cairo_get_source(cr),CAIRO_EXTEND_PAD);
     cairo_paint(cr);
     cairo_restore(cr);
@@ -378,21 +379,75 @@ void title(cairo_t *cr,const TitleTrack &track,int phase,size_t row){
     }
     cairo_restore(cr);
 }
+} // Public helpers, shared with the tests.
 // The device selector has wide margins. Scale the visible part into the
 // square inventory slot without stretching the device or its color key.
-Image thumbnail(const Image &im){
+// The art is the original or a whole multiple of it, cut with the same box.
+Image thumbnail(const Image &im,const Image &art){
     int l=im.w,t=im.h,r=0,b=0;
     for(int y=0;y<im.h;++y)for(int x=0;x<im.w;++x)
         if(im.pixels[y*im.w+x]){
             l=std::min(l,x);t=std::min(t,y);r=std::max(r,x+1);b=std::max(b,y+1);
         }
     require(l<r&&t<b);
-    int size=std::max(r-l,b-t);
-    Image out{size,size,std::vector<uint32_t>(size*size)};
-    for(int y=t;y<b;++y)
-        std::copy_n(&im.pixels[y*im.w+l],r-l,&out.pixels[(y-t+(size-b+t)/2)*size+(size-r+l)/2]);
+    int k=art.w/im.w,size=std::max(r-l,b-t);
+    Image out{size*k,size*k,std::vector<uint32_t>(size*size*k*k)};
+    int left=(size-r+l)/2,top=(size-b+t)/2;
+    for(int y=0;y<(b-t)*k;++y)
+        std::copy_n(&art.pixels[(t*k+y)*art.w+l*k],(r-l)*k,&out.pixels[(top*k+y)*out.w+left*k]);
     return out;
 }
+// A ship thumbnail places the ship differently from the full picture, so map
+// the box the art covers there onto the box it covers in the thumbnail.
+Image fitted(const Image &shape,const Image &original,const Image &art){
+    auto bounds=[](const Image &im){
+        // A few thumbnails carry a faint one pixel frame around the picture.
+        int edge=0,lit=0;
+        for(int y=0;y<im.h;++y)for(int x=0;x<im.w;++x)
+            if(!x||!y||x==im.w-1||y==im.h-1){++edge;lit+=im.pixels[y*im.w+x]!=0;}
+        const int skip=lit*10>edge*9;
+        int l=im.w,t=im.h,r=0,b=0;
+        for(int y=skip;y<im.h-skip;++y)for(int x=skip;x<im.w-skip;++x)
+            if(im.pixels[y*im.w+x]){
+                l=std::min(l,x);t=std::min(t,y);r=std::max(r,x+1);b=std::max(b,y+1);
+            }
+        require(l<r&&t<b);
+        return std::array<int,4>{l,t,r,b};
+    };
+    constexpr int fine=4; // Above the 1.8 display scale of the menu.
+    const auto to=bounds(shape),from=bounds(original);
+    const double k=double(art.w)/original.w;
+    Image out{shape.w*fine,shape.h*fine,std::vector<uint32_t>(shape.w*shape.h*fine*fine)};
+    Surface surface(out);
+    auto cr=surface.cr;
+    cairo_translate(cr,to[0]*fine,to[1]*fine);
+    cairo_scale(cr,(to[2]-to[0])*fine/((from[2]-from[0])*k),
+                   (to[3]-to[1])*fine/((from[3]-from[1])*k));
+    paint(cr,art,-from[0]*k,-from[1]*k,art.w,art.h,false,true);
+    cairo_surface_flush(surface.s);
+    return out;
+}
+// Private HD art for one small bitmap. A missing or mismatched file leaves
+// the original in place.
+Image remaster(const std::filesystem::path &folder,const std::string &name,const Image &im){
+    std::error_code error;
+    const auto path=folder/(name+".png");
+    if(folder.empty()||!std::filesystem::exists(path,error))return {};
+    auto art=readPNG(path);
+    int k=art.w/im.w;
+    if(k<2||k>8||art.w!=im.w*k||art.h!=im.h*k){
+        std::fprintf(stderr,"HD art ignored: %s\n",name.c_str());
+        return {};
+    }
+    // Cairo expects premultiplied color.
+    for(auto &c:art.pixels){
+        unsigned a=c>>24,out=a<<24;
+        for(int shift:{0,8,16})out|=((((c>>shift)&255)*a+127)/255)<<shift;
+        c=out;
+    }
+    return art;
+}
+namespace {
 // Draw the navigation symbols as paths, retaining the surrounding skin.
 void symbol(cairo_t *cr,int group,int index){
     bool dom=group==199||group==200;
@@ -639,7 +694,7 @@ Image enlargeIcon(const Image &im,bool lettering){
     return out;
 }
 
-void Artwork::prepare(const Archive &a){
+void Artwork::prepare(const Archive &a,const std::filesystem::path &remasters){
     trace=getenv("DW_UI_TRACE")!=nullptr;
     auto add=[&](int g,int id,int bg,int bi,int pg,int pi){
         if(a.type(bg,bi)!=19||a.type(pg,pi)!=15)return;
@@ -685,8 +740,8 @@ void Artwork::prepare(const Archive &a){
         for(int i=1;i<a.count(g);++i)add(g,i,g,i,g,i>113?113:0);
     // Menu thumbnails and their full-size counterparts have separate IDs.
     // Multiple slots share the same full-size image.
-    auto slot=[&](const Image &im,int id,int x,int y,int inset=0){
-        Patch p{x,y,im.w,im.h,{},"",id,true,inset};
+    auto slot=[&](const Image &im,int id,int x,int y,int inset=0,bool replaced=false){
+        Patch p{x,y,im.w,im.h,{},"",id,true,inset,nullptr,replaced};
         for(auto c:im.pixels)p.source.push_back(rgb565(c));
         patches.push_back(std::move(p));
     };
@@ -704,20 +759,45 @@ void Artwork::prepare(const Archive &a){
     for(int i=2;i<a.count(9);++i){
         if(a.type(9,i)!=19||a.type(10,i-1)!=19)continue;
         auto small=bitmap(a,9,i,9,0);
-        auto &large=images[100+i]=bitmap(a,10,i-1,9,0);
-        slot(large,100+i,70,193);
+        auto large=bitmap(a,10,i-1,9,0);
+        char name[16];
+        std::snprintf(name,sizeof name,"ship-%03d",i-1);
+        auto art=remaster(remasters,name,large);
+        const bool replaced=!art.pixels.empty();
+        slot(large,100+i,70,193,0,replaced);
+        patches.back().captioned=replaced;
+        // Without private art the thumbnails keep sharing the full picture.
+        const int mini=replaced?246+i:100+i;
+        if(replaced)images[mini]=fitted(small,large,art);
         for(int k=0;k<6;++k){
-            slot(small,100+i,43+126*k,420);
-            slot(small,100+i,245+92*k,329);
+            slot(small,mini,43+126*k,420,0,replaced);
+            slot(small,mini,245+92*k,329,0,replaced);
         }
+        images[100+i]=std::move(replaced?art:large);
     }
     for(int i=1;i<=30;++i){
-        auto &large=images[200+i]=bitmap(a,12,i+32,12,0);
-        for(int k=0;k<6;++k)slot(large,200+i,338+76*k,69,2);
-        slot(large,200+i,252,90);
+        auto large=bitmap(a,12,i+32,12,0);
+        char name[16];
+        std::snprintf(name,sizeof name,"device-%02d",i);
+        auto art=remaster(remasters,name,large);
+        const bool replaced=!art.pixels.empty();
+        for(int k=0;k<6;++k)slot(large,200+i,338+76*k,69,2,replaced);
+        slot(large,200+i,252,90,0,replaced);
         auto small=bitmap(a,12,i,12,0);
-        images[300+i]=thumbnail(large);
-        for(int k=0;k<5;++k)slot(small,300+i,255+22*k,272);
+        images[300+i]=thumbnail(large,replaced?art:large);
+        for(int k=0;k<5;++k)slot(small,300+i,255+22*k,272,0,replaced);
+        images[200+i]=std::move(replaced?art:large);
+    }
+    // The game draws the crew figures itself. They only need a patch when
+    // there is private art to put over them.
+    for(int g:{178,195})for(int i=115;i<=117;++i){
+        auto im=bitmap(a,g,i,g,114);
+        auto art=remaster(remasters,"crew-"+std::to_string(g)+"-"+std::to_string(i),im);
+        if(art.pixels.empty())continue;
+        const int id=240+(g==195?3:0)+i-115;
+        for(int k=0;k<3;++k)slot(im,id,338+76*k,69,0,true);
+        slot(im,id,250,80,0,true);
+        images[id]=std::move(art);
     }
     // Keep the source masks of animation frames separate. Multiple HUD
     // pieces can occupy the same rectangle with disjoint transparent holes.
@@ -969,6 +1049,7 @@ void Artwork::prepare(const Archive &a){
 }
 
 void Artwork::invalidate(unsigned original){
+    pointers.erase(original);
     auto it=variants.find(original);
     if(it==variants.end())return;
     glDeleteTextures(1,&it->second);
@@ -983,6 +1064,8 @@ bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &
     if(it==sprites.end())return false;
     const auto &s=it->second;
     if(w!=padded(s.w)||h!=padded(s.h)||pixels.size()!=size_t(w*h))return false;
+    // Both factions keep their software pointers apart from the console art.
+    if(original&&(s.group==175||s.group==192))pointers.insert(original);
     Image base{w,h,{}};
     base.pixels.reserve(w*h);
     for(auto c:pixels)base.pixels.push_back(rgba(c));
@@ -1055,8 +1138,9 @@ bool Artwork::Patch::matches(const std::vector<uint16_t> &frame,const PointerMas
         auto v=source[j*w+i];
         if(keyed&&!v)continue;
         if(frame[(y+j)*800+x+i]!=v){
-            if(!pointer.covers(x+i,y+j))return false;
-            ++hidden;continue;
+            if(pointer.covers(x+i,y+j)){++hidden;continue;}
+            if(caption(i,j)&&frame[(y+j)*800+x+i])continue;
+            return false;
         }
         ++n;
     }
@@ -1121,6 +1205,7 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
         readout.swap(panel);
         if(!readout.empty())images[700]=lettering(readout,rw,rh,false);
     }
+    std::vector<int> over;
     for(auto i:hits){
         auto &p=patches[i];
         // Exact video-frame signatures are checked before reading their
@@ -1160,12 +1245,21 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
             }
             continue;
         }
-        // Clear only the device thumbnails replaced by larger previews.
-        if(p.image<300||p.image>=400)continue;
-        for(int y=0;y<p.h;++y)for(int x=0;x<p.w;++x)
-            if(p.source[y*p.w+x])frame[(p.y+y)*800+p.x+x]=0;
+        // Clear the originals under inventory thumbnails and remastered art,
+        // so they cannot show around the replacement.
+        if(!p.replaced&&(p.image<300||p.image>=400))continue;
+        for(int y=p.inset;y<p.h-p.inset;++y)for(int x=p.inset;x<p.w-p.inset;++x){
+            const int at=(p.y+y)*800+p.x+x;
+            if(p.caption(x,y)&&frame[at]&&frame[at]!=p.source[y*p.w+x]&&
+               !pointer.covers(p.x+x,p.y+y))over.push_back(at);
+            else if(p.source[y*p.w+x])frame[at]=0;
+        }
     }
-    if(hits==visible&&phases==next&&!changedPanel)return;
+    // Ships sharing one render match together and report the same pixels.
+    std::sort(over.begin(),over.end());
+    over.erase(std::unique(over.begin(),over.end()),over.end());
+    const bool changedCaption=over!=written;
+    if(hits==visible&&phases==next&&!changedPanel&&!changedCaption)return;
     // A blinking light or a single title should not recreate a 6 MB layer.
     // Repaint its old and new footprints, including overlapping neighbours.
     int l=1440,t=1080,r=0,b=0;
@@ -1176,6 +1270,11 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
         b=std::max(b,std::min(1080,int((y+height)*1.8)+3));
     };
     if(changedPanel)dirty(rx,ry,rw,rh);
+    if(changedCaption){
+        for(auto at:written)dirty(at%800,at/800,1,1);
+        for(auto at:over)dirty(at%800,at/800,1,1);
+        written.swap(over);
+    }
     if(!active||phases.size()!=next.size())dirty(0,0,800,600);
     else{
         for(size_t i=0;i<next.size();++i)if(phases[i]!=next[i])
@@ -1223,8 +1322,12 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
             paint(cr,im,p.x*9/5-l,p.y*9/5-t,im.w,im.h);
         }else{
             cairo_rectangle(cr,p.x+p.inset,p.y+p.inset,p.w-2*p.inset,p.h-2*p.inset);
+            if(p.captioned){
+                for(auto at:written)cairo_rectangle(cr,at%800,at/800,1,1);
+                cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
+            }
             cairo_clip(cr);
-            paint(cr,im,p.x,p.y,p.w,p.h);
+            paint(cr,im,p.x,p.y,p.w,p.h,false,p.replaced);
         }
         cairo_restore(cr);
     }

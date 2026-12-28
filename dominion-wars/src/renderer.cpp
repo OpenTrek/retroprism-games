@@ -4,6 +4,8 @@
 #include "effects-preview.hpp"
 #include "hud.hpp"
 #include "artwork.hpp"
+#include "pause.hpp"
+#include "plates.hpp"
 #include "planet-mesh.hpp"
 #include "material.hpp"
 #include "sabre-lights.hpp"
@@ -199,14 +201,27 @@ static void run(SDL_Window *win){
     hud::Artwork art;
     hud::Results results;
     bool showingResults=false;
+    hud::Dialogs dialogs;
+    hud::PauseHold hold;
+    GLuint held=0; // Last mission frame, shown behind the pause dialogs.
+    std::vector<const Draw*> pointers;
+    hud::Plates plates;
+    std::vector<GLuint> pictures;
+    int plate=-1; // Private HD picture behind the current menu.
+    if(hdUI){
+        plates.load("ui-hd");
+        pictures.assign(plates.size(),0);
+    }
     std::unique_ptr<catalog::Archive> archive;
     try{archive=std::make_unique<catalog::Archive>("rs/bolts/ds9blt.blt");}
     catch(const std::exception &e){fprintf(stderr,"Archive unavailable: %s\n",e.what());}
     if(hdUI&&archive){
-        try{art.prepare(*archive);results.prepare(*archive);}
+        try{art.prepare(*archive,"ui-hd");results.prepare(*archive);}
         catch(const std::exception &e){fprintf(stderr,"Incomplete UI catalog: %s\n",e.what());}
         try{fonts.prepare(*archive);}
         catch(const std::exception &e){fprintf(stderr,"Original bitmap text: %s\n",e.what());}
+        try{dialogs.prepare(*archive);}
+        catch(const std::exception &e){fprintf(stderr,"Original pause screens: %s\n",e.what());}
     }
     std::unordered_map<std::string,int> legacyDamageKeys;
     if(archive)for(auto entry:catalog::ships){
@@ -311,7 +326,21 @@ static void run(SDL_Window *win){
                 previousText=raw;
             }else if(p.op==MENU||p.id==1)previousText.clear();
             bool report=hdUI&&p.op==MENU&&p.w==800&&p.h==600&&results.matches(raw);
-            if(hdUI&&p.op==MENU)art.menu(raw,p.w,p.h);
+            std::vector<hud::Rect> windows;
+            bool paused=false;
+            if(hdUI&&p.op==MENU){
+                windows=dialogs.find(raw);
+                if(hud::Dialogs::loading(windows)){
+                    battle.ships.clear();
+                    inBadlands=false;
+                    frame=0;
+                }
+                paused=p.w==800&&p.h==600&&hold.menu(raw,windows);
+                art.menu(raw,p.w,p.h);
+                // Only the dialogs remain, so the old HUD lettering behind
+                // them is not traced over the held mission frame.
+                if(paused)hold.clip(raw);
+            }
             if(hdUI&&(p.op==MENU||p.id==1))fonts.update(raw,p.op==MENU);
             GLuint &tex=textures[p.id];
             if(!tex)glGenTextures(1,&tex);
@@ -334,7 +363,23 @@ static void run(SDL_Window *win){
                     if(!showingResults&&getenv("DW_UI_TRACE"))fprintf(stderr,"UI mission results 1440x1080\n");
                     auto &im=results.render(raw);
                     glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,im.w,im.h,0,GL_BGRA,GL_UNSIGNED_BYTE,im.pixels.data());
-                }else glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,p.w,p.h,0,GL_RGB,GL_UNSIGNED_SHORT_5_6_5,raw.data());
+                    plate=-1;
+                }else{
+                    plate=!paused&&p.w==800&&p.h==600?plates.match(raw):-1;
+                    if(plate<0)
+                        glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,p.w,p.h,0,GL_RGB,GL_UNSIGNED_SHORT_5_6_5,raw.data());
+                    else{
+                        plates.cut(raw,plate,windows,pixels);
+                        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,p.w,p.h,0,GL_BGRA,GL_UNSIGNED_BYTE,pixels.data());
+                        if(!pictures[plate]){
+                            const auto &im=plates[plate].art;
+                            glGenTextures(1,&pictures[plate]);
+                            glBindTexture(GL_TEXTURE_2D,pictures[plate]);
+                            glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,im.w,im.h,0,GL_BGRA,GL_UNSIGNED_BYTE,im.pixels.data());
+                        }
+                        if(getenv("DW_UI_TRACE"))fprintf(stderr,"UI HD screen %s\n",plates[plate].name.c_str());
+                    }
+                }
                 showingResults=report;
                 continue;
             }
@@ -413,18 +458,39 @@ static void run(SDL_Window *win){
             glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
             glEnable(GL_SCISSOR_TEST);
             if(!p.flags){
-                region(0,0,800,600,false);
-                canvas.begin(quad,6,800,600);
-                canvas.draw(0,6,textures.at(0),layerFlags);
-                if(auto layer=art.overlay()){
-                    canvas.draw(0,6,layer,retro::gl::Premultiplied|retro::gl::ClampU|retro::gl::ClampV);
-                    ++calls;triangles+=2;
+                auto menuLayers=[&]{
+                    canvas.draw(0,6,textures.at(0),layerFlags);
+                    if(auto layer=art.overlay()){
+                        canvas.draw(0,6,layer,retro::gl::Premultiplied|retro::gl::ClampU|retro::gl::ClampV);
+                        ++calls;triangles+=2;
+                    }
+                };
+                if(hold.active()){
+                    // Framebuffer copies start at the bottom row.
+                    static const Point screen[]={{0,0,0,1,~0u,0,0,1},{800,0,0,1,~0u,0,1,1},{800,600,0,1,~0u,0,1,0},
+                                                 {0,0,0,1,~0u,0,0,1},{800,600,0,1,~0u,0,1,0},{0,600,0,1,~0u,0,0,0}};
+                    glViewport(0,0,W,H);
+                    glScissor(0,0,W,H);
+                    canvas.begin(screen,6,800,600);
+                    canvas.draw(0,6,held,retro::gl::ClampU|retro::gl::ClampV);
+                    canvas.begin(quad,6,800,600);
+                    for(auto &r:hold.dialogs()){
+                        region(r.x,r.y,r.w,r.h,false);
+                        menuLayers();
+                    }
+                }else{
+                    region(0,0,800,600,false);
+                    canvas.begin(quad,6,800,600);
+                    if(plate>=0)
+                        canvas.draw(0,6,pictures[plate],retro::gl::Linear|retro::gl::ClampU|retro::gl::ClampV);
+                    menuLayers();
+                    battle.ships.clear();
+                    inBadlands=false;
+                    frame=0;
                 }
-                battle.ships.clear();
-                inBadlands=false;
-                frame=0;
             }else{
                 ++frame;
+                hold.mission();
                 const float seconds=SDL_GetTicks()*.001f;
                 if(!planets.empty())for(auto &draw:draws){
                     const auto &cmd=draw.cmd;
@@ -604,6 +670,10 @@ static void run(SDL_Window *win){
                         emitted|=c.op==DRAW && (c.flags&(retro::gl::Add|retro::gl::AlphaAdd));
                     }
                     geometry|=world&&depth;
+                    if(c.op==DRAW&&!depth&&art.pointer(d.texture)){
+                        pointers.push_back(&d);
+                        continue;
+                    }
                     region(c.x,c.y,c.w,c.h,world);
                     if(c.op==CLEAR){
                         glDepthMask(GL_TRUE);
@@ -750,8 +820,27 @@ static void run(SDL_Window *win){
                 triangles+=textTriangles;
                 if(!p.flags&&art.drawCursor(canvas)){++calls;triangles+=2;}
             }
+            if(p.flags&&hdUI){
+                if(!held){
+                    glGenTextures(1,&held);
+                    glBindTexture(GL_TEXTURE_2D,held);
+                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGB8,W,H,0,GL_RGB,GL_UNSIGNED_BYTE,nullptr);
+                }
+                glBindTexture(GL_TEXTURE_2D,held);
+                glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,W,H);
+                // The pointer goes on after the copy, or it would stay frozen
+                // behind the pause dialogs.
+                for(auto d:pointers){
+                    const auto &c=d->cmd;
+                    region(c.x,c.y,c.w,c.h,c.w==800&&c.h==446);
+                    canvas.begin(vertices.data()+d->offset,c.count,800,600);
+                    canvas.draw(0,c.count,d->texture,c.flags|layerFlags);
+                    ++calls;triangles+=c.count/3;
+                }
+                pointers.clear();
+            }
             overlay.finish(canvas,W,H,calls,triangles);
-            if(capture&&(firstCapture||frame==100||frame==300)){
+            if(capture&&(firstCapture||(p.flags&&(frame==100||frame==300)))){
                 firstCapture=false;
                 std::vector<unsigned char> data(W*H*4);
                 ctx.readBGRA(data.data(),W,H);
@@ -769,7 +858,7 @@ static void run(SDL_Window *win){
             overlay.present(win);
             if(feedback)pacer.presented(dw::FramePacer::Clock::now());
             if(frame==1)start=SDL_GetPerformanceCounter();
-            if(frame&&frame%120==0){
+            if(p.flags&&frame%120==0){
                 double dt=double(SDL_GetPerformanceCounter()-start)/SDL_GetPerformanceFrequency();
                 fprintf(stderr,"Misión cuadro %u, %zu vértices, %zu lotes, %.1f FPS\n",frame,vertices.size(),draws.size(),(frame-1)/dt);
             }
