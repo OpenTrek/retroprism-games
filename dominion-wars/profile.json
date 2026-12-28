@@ -2,10 +2,12 @@
   "schema": 1,
   "engine": 1,
   "id": "dominion-wars",
+  "version": "1.0.0",
   "name": "Star Trek: Deep Space Nine - Dominion Wars",
   "title": "Dominion Wars",
   "series": "Star Trek · Deep Space Nine",
   "edition": "USA 1.01",
+  "about": "The Starfleet and Dominion campaigns, with the original x86 simulation and high definition rendering.",
   "art": {
     "cover": "art/cover.webp",
     "backdrop": "art/backdrop.webp"
@@ -23,24 +25,28 @@
   "options": [
     {
       "id": "hd",
+      "name": "Everything in HD",
       "default": false,
-      "summary": "Every HD effect and the highest hull detail."
+      "summary": "Every HD effect and the highest hull detail. Builds textures from your own disc: about 1.7 GB and several minutes the first time."
     },
     {
       "id": "legacy-fleet",
+      "name": "Legacy fleet",
       "default": false,
-      "summary": "Replacement hulls imported from a prepared Star Trek: Legacy profile.",
+      "summary": "Replaces the hulls with the models imported from Star Trek: Legacy. That game has to be prepared first.",
       "requires": "star-trek-legacy"
     },
     {
       "id": "gl33",
+      "name": "OpenGL 3.3",
       "default": false,
-      "summary": "Render with OpenGL 3.3 instead of 4.6."
+      "summary": "Draws with OpenGL 3.3 instead of 4.6, for machines with older drivers."
     },
     {
       "id": "dev",
+      "name": "Development session",
       "default": false,
-      "summary": "Development session: the F4 mission panel opens any campaign mission, and saved games are kept apart."
+      "summary": "Opens the mission panel with F4 to start any campaign mission. Its saved games are kept apart from yours."
     }
   ],
   "requires": {
@@ -60,5 +66,29 @@
       "libpng",
       "libcrypto"
     ]
+  },
+  "translations": {
+    "es": {
+      "about": "La campaña de la Flota Estelar y del Dominio, con la simulación original x86 y el render en alta definición.",
+      "disc": "La pista BIN de tu propio disco USA 1.01, junto a su archivo CUE.",
+      "options": {
+        "hd": {
+          "name": "Todo en HD",
+          "summary": "Todos los efectos HD y el máximo detalle de casco. Construye texturas desde tu disco: unos 1,7 GB y varios minutos la primera vez."
+        },
+        "legacy-fleet": {
+          "name": "Flota de Legacy",
+          "summary": "Reemplaza los cascos con los modelos importados de Star Trek: Legacy. Necesita ese juego preparado."
+        },
+        "gl33": {
+          "name": "OpenGL 3.3",
+          "summary": "Dibuja con OpenGL 3.3 en vez de 4.6, para equipos con controladores más viejos."
+        },
+        "dev": {
+          "name": "Sesión de desarrollo",
+          "summary": "Abre el panel de misiones con F4 para empezar cualquier misión de campaña. Guarda las partidas aparte de las tuyas."
+        }
+      }
+    }
   }
 }

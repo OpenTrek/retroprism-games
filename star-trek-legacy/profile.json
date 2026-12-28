@@ -2,10 +2,12 @@
   "schema": 1,
   "engine": 1,
   "id": "star-trek-legacy",
+  "version": "0.1.0",
   "name": "Star Trek: Legacy",
   "title": "Legacy",
   "series": "Star Trek",
   "edition": "USA 1.0",
+  "about": "An experimental profile: the original campaign and skirmishes, still being tested.",
   "art": {
     "cover": "art/cover.webp",
     "backdrop": "art/backdrop.webp"
@@ -24,13 +26,15 @@
   "options": [
     {
       "id": "1080p",
+      "name": "1080p",
       "default": false,
-      "summary": "Render at 1920 x 1080 instead of 1024 x 768."
+      "summary": "Draws at 1920 × 1080 instead of 1024 × 768."
     },
     {
       "id": "silent",
+      "name": "Silent",
       "default": false,
-      "summary": "Start without the game audio engine."
+      "summary": "Starts without the game's audio engine."
     }
   ],
   "requires": {
@@ -49,5 +53,21 @@
       "libpng",
       "libcrypto"
     ]
+  },
+  "translations": {
+    "es": {
+      "about": "Perfil experimental: la campaña original y las escaramuzas, todavía en pruebas.",
+      "disc": "El ISO original USA 1.0 de tu propio disco, o un ZIP que lo contenga.",
+      "options": {
+        "1080p": {
+          "name": "1080p",
+          "summary": "Dibuja a 1920 × 1080 en vez de 1024 × 768."
+        },
+        "silent": {
+          "name": "Sin audio",
+          "summary": "Arranca sin el motor de audio del juego."
+        }
+      }
+    }
   }
 }

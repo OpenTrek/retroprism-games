@@ -3,8 +3,8 @@ game=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=${RETROPRISM_ENGINE:-$(cd -- "$game/../../retroprism" && pwd)}
 run="${RETROPRISM_HOME:-$root/.local}/dominion-wars-usa"
 export DW_MODS="${DW_MODS:-$game/mods}"
-# A packaged runtime carries its binaries and never compiles anything.
-prebuilt="$root/prebuilt"
+# A packaged module carries its binaries and never compiles anything.
+prebuilt="$game/prebuilt"
 if [[ -d "$prebuilt" ]]; then export RP_FFMPEG="$prebuilt/bin/ffmpeg"; else prebuilt=; fi
 
 # The package may be mounted somewhere else every time, so link on each start.
