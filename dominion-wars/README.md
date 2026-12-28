@@ -385,7 +385,9 @@ The menu distinguishes a disabled module, a module waiting for compatible geomet
 
 **Page 1** offers texture detail, bilinear filtering, fill light, contrast, saturation, GGX metal, normal mapping and FXAA. The first seven affect depth-tested triangles in the main view, excluding additive passes. The shader reconstructs face normals in screen space and derives surface relief from texture brightness. FXAA smooths edges before HUD composition.
 
-**Page 2** offers contrast-adaptive sharpening (CAS), selective bloom, HDR tone mapping, dynamic lighting, screen-space ambient occlusion (SSAO), Badlands HD, shield impacts and GPU particles. The renderer processes an RGBA16F scene and produces SDR output. Bloom and dynamic lighting use additive draws. The nebula shader integrates procedural gas density in the distance.
+**Page 2** offers contrast-adaptive sharpening (CAS), selective bloom, HDR tone mapping, dynamic lighting, screen-space ambient occlusion (SSAO), Badlands HD, shield impacts and HD combat effects. The renderer processes an RGBA16F scene and produces SDR output. Bloom and dynamic lighting use additive draws. The nebula shader integrates procedural gas density in the distance.
+
+**HD combat effects** (saved as `particles`) adds GPU sparks and redraws the game's small additive sprites at display resolution: hull and ship explosions, plasma leaks and fire, muzzle flashes, torpedoes, electrical discharges and beams. The renderer recognizes them from groups 146–159 of the local archive. The original frames keep their shape, color and timing, and the shader adds fire, wisps and energy flow that fade out with distance. PNG overrides take priority.
 
 Sparks and local flashes still use an estimate based on additive sprites overlapping solid triangles at similar depths. Shield rendering runs independently of the hull damage setting and uses the original game animation when the F1 module is off.
 

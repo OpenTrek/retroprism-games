@@ -1,6 +1,7 @@
 #include "protocol.h"
 #include "frame-pacer.hpp"
 #include "shields.hpp"
+#include "sprites.hpp"
 #include "effects-preview.hpp"
 #include "hud.hpp"
 #include "artwork.hpp"
@@ -265,8 +266,15 @@ static void run(SDL_Window *win){
     }catch(const std::exception &e){
         fprintf(stderr,"Mission effects unavailable: %s\n",e.what());
     }
+    sprites::Table spriteKinds;
+    if(archive)try{
+        spriteKinds=sprites::load(*archive);
+    }catch(const std::exception &e){
+        fprintf(stderr,"HD combat sprites unavailable: %s\n",e.what());
+    }
     archive.reset();
     std::unordered_map<GLuint,int> shipTextures,storm,shieldTextures,legacySheets;
+    std::unordered_map<GLuint,sprites::Kind> combatSprites;
     std::unordered_map<GLuint,std::string> damageSheets;
     std::unordered_set<GLuint> sabreWarp;
     std::unordered_map<GLuint,int> materials;
@@ -363,6 +371,7 @@ static void run(SDL_Window *win){
             sabreWarp.erase(tex);
             storm.erase(tex);
             shieldTextures.erase(tex);
+            combatSprites.erase(tex);
             originals.erase(tex);
             materials.erase(tex);
             highClouds.erase(tex);
@@ -413,12 +422,14 @@ static void run(SDL_Window *win){
                 }
             }
             std::string key;
-            bool identify=legacyFleet||hdUI||(fx&&p.w==64&&p.h==64)||(p.w==p.h&&(p.w==128||p.w==256))||planetMode>=0||orbital||!settings.cloudLayer;
+            bool identify=legacyFleet||hdUI||!spriteKinds.empty()||(fx&&p.w==64&&p.h==64)||(p.w==p.h&&(p.w==128||p.w==256))||planetMode>=0||orbital||!settings.cloudLayer;
             bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,identify?&key:nullptr);
             if(hdUI&&!overridePNG&&!key.empty()&&!hud::button(key,pixels,p.w,p.h))
                 art.upgrade(key,pixels,p.w,p.h,tex);
             if(!overridePNG){
                 if(int layer=badlandsLayer(key))storm[tex]=layer;
+                auto effect=spriteKinds.find(key);
+                if(effect!=spriteKinds.end())combatSprites[tex]=effect->second;
                 auto sprite=shieldFrames.find(key);
                 if(sprite!=shieldFrames.end())shieldTextures[tex]=sprite->second;
             }
@@ -745,6 +756,12 @@ static void run(SDL_Window *win){
                            (!world||geometry))effects|=layerFlags;
                         if(match!=planets.end()&&planetMode>=0)
                             effects=(effects&~retro::gl::Linear)|planet::modes[planetMode];
+                        bool enhanced=false;
+                        if((overlay.post()&retro::gl::Sparks)&&(c.flags&(retro::gl::Add|retro::gl::AlphaAdd))){
+                            auto effect=combatSprites.find(d.texture);
+                            enhanced=effect!=combatSprites.end();
+                            if(enhanced)canvas.sprite(effect->second,seconds);
+                        }
                         auto material=materials.find(d.texture);
                         bool hdDraw=world&&depth&&material!=materials.end()&&
                             !(c.flags&(retro::gl::Lines|retro::gl::Add|retro::gl::AlphaAdd))&&
@@ -815,6 +832,7 @@ static void run(SDL_Window *win){
                         if(lights.mask)canvas.shipLights({},0);
                         if(damaged)canvas.clearImpacts();
                         if(layer)canvas.gasLayer(0,0);
+                        if(enhanced)canvas.sprite(sprites::Kind::None,0);
                         if(hdDraw||highCloud)canvas.endMaterial();
                     }
                 }
