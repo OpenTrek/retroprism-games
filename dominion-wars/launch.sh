@@ -36,7 +36,7 @@ if (( legacy )); then legacy_fleet; fi
 if [[ -n ${DW_DEV:-} && ! -d "$run/saves-dev" && -d "$run/saves" ]]; then
     cp -r "$run/saves" "$run/saves-dev"
 fi
-if [[ ${DW_HD_ALL:-0} == 1 || -n ${DW_LEGACY_FLEET:-} || -n ${DW_DEV:-} ]]; then
+if [[ -z ${DW_NO_BAKE:-} ]] && [[ ${DW_HD_ALL:-0} == 1 || -n ${DW_LEGACY_FLEET:-} || -n ${DW_DEV:-} ]]; then
     # Rebuild stale binaries and bake missing packs without opening a window.
     "$game/viewer.sh" --bake-materials
 fi

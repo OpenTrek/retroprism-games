@@ -178,6 +178,8 @@ void bake(){
     };
     for(int i=0;i<Count;++i){
         auto dest=fs::path("materials")/names[i];
+        // A launcher follows these lines to show how much is left.
+        fprintf(stderr,"HD pack %d of %d\n",i,int(Count));
         if(fs::exists(dest))continue;
         catalog::Archive archive("rs/bolts/ds9blt.blt");
         auto model=archive.load(item(groups[i]));

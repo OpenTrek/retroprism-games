@@ -6,6 +6,7 @@ launcher opens and one a developer opens from a terminal are the same session.
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -64,7 +65,13 @@ def _bake(context):
         argv.append('--legacy')
     argv.append('--bake-materials')
     environment = {**os.environ, 'RETROPRISM_HOME': str(context.home), 'DW_HD_ALL': '1', 'DW_HUD_HD': '1'}
-    subprocess.run(argv, cwd=HERE, env=environment, check=True, stdout=sys.stderr)
+    with subprocess.Popen(argv, cwd=HERE, env=environment, stdout=sys.stderr, stderr=subprocess.PIPE, text=True) as work:
+        for line in work.stderr:
+            sys.stderr.write(line)
+            if step := re.match(r'HD pack (\d+) of (\d+)', line):
+                context.stage('bake', int(step[1]) / int(step[2]))
+    if work.returncode:
+        raise subprocess.CalledProcessError(work.returncode, argv)
     (context.install / BAKED).touch()
 
 
@@ -107,7 +114,9 @@ def _session(context, script, flags):
     current = disc.adapter_version()
     if current and (context.install / disc.EXECUTABLE).is_file() and (not stamp.is_file() or stamp.read_text().strip() != current):
         disc.update(context.install)
-    environment = {'RETROPRISM_HOME': str(context.home)}
+    # Missing HD packs fall back to the original textures. Whoever pressed Play
+    # should not wait minutes for them behind a window that shows nothing.
+    environment = {'RETROPRISM_HOME': str(context.home), 'DW_NO_BAKE': '1'}
     if context.options.get('gl33'):
         environment['DW_GL33'] = '1'
     return {'argv': ['/bin/bash', str(HERE / script), *flags], 'environment': environment, 'directory': HERE}
