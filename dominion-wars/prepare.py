@@ -3,7 +3,9 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
@@ -17,8 +19,15 @@ FILES = {
     'play/rs/bolts/ds9dat.blt': (126000, 10654792),
     'play/rs/bolts/ds9media.blt': (131203, 264140392),
 }
+# The release executable is kept so the adapter can be rebuilt without the disc.
+EXECUTABLE = 'release/ds9dw.exe'
 
-def copy_resource(src, dest, sector, size):
+
+class Unsupported(Exception):
+    """The image is not the verified USA 1.01 release."""
+
+
+def copy_resource(src, dest, sector, size, report=None, done=0, total=0):
     dest.parent.mkdir(parents=True, exist_ok=True)
     src.seek(sector * 2352)
     with dest.open('xb') as out:
@@ -28,26 +37,47 @@ def copy_resource(src, dest, sector, size):
             if len(buf) != count * 2352:
                 raise ValueError("Incomplete track")
             data = b''.join(buf[k+24:k+2072] for k in range(0, len(buf), 2352))
-            size -= out.write(data[:size])
+            written = out.write(data[:size])
+            size -= written
+            done += written
+            if report and total:
+                report('extract', done / total)
+    return done
 
-def prepare(image, destination, update_runtime=False):
+
+def verify(image, report=None):
+    digest = hashlib.sha256()
+    total = image.stat().st_size
+    done = 0
+    with image.open("rb") as src:
+        for block in iter(lambda: src.read(1048576), b""):
+            digest.update(block)
+            done += len(block)
+            if report:
+                report('verify', done / total)
+    if digest.hexdigest() != SHA:
+        raise Unsupported("The BIN does not match the verified USA 1.01 release.")
+
+
+def prepare(image, destination, update_runtime=False, report=None):
+    report = report or (lambda stage, progress=None: None)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if update_runtime and not (destination/"dominion").is_file():
         raise SystemExit(f"No Dominion Wars installation in {destination}.")
     if not update_runtime and destination.exists():
         raise SystemExit(f"{destination} already exists. Leaving it unchanged.")
+    verify(image, report)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         work = Path(temp)
+        wanted = {name: place for name, place in FILES.items()
+                  if not (update_runtime and name.startswith('play/'))}
+        total = sum(size for _, size in wanted.values())
+        done = 0
+        report('extract', 0.0)
         with image.open("rb") as src:
-            digest = hashlib.sha256()
-            for block in iter(lambda: src.read(1048576), b""):
-                digest.update(block)
-            if digest.hexdigest() != SHA:
-                raise SystemExit("The BIN does not match the verified USA 1.01 release.")
-            for item, (sector, size) in FILES.items():
-                if update_runtime and item.startswith('play/'):
-                    continue
-                copy_resource(src, work/item, sector, size)
+            for item, (sector, size) in wanted.items():
+                done = copy_resource(src, work/item, sector, size, report, done, total)
+        report('install', 0.0)
         extract = ["unshield", "-d", "cab", "x", "data1.cab", "ds9dw.exe"]
         build = ["bash", str(ROOT/"src/build.sh"), str(work)]
         if update_runtime:
@@ -55,16 +85,47 @@ def prepare(image, destination, update_runtime=False):
             # data (including saves) in place even if extraction or linking fails.
             (work/"play").mkdir()
             subprocess.run(extract, cwd=work, check=True)
+            report('link', 0.0)
             subprocess.run(build + ["--runtime-only"], check=True)
+            keep(work, destination)
             (work/"play/dominion").replace(destination/"dominion")
         else:
             subprocess.run(extract + ["shipcapt.mis"], cwd=work, check=True)
             assets = work/"play/rs/missions"
             assets.mkdir()
             (work/"cab/Missions/shipcapt.mis").rename(assets/"shipcapt.mis")
+            report('link', 0.0)
             subprocess.run(build, check=True)
+            keep(work, work/"play")
             (work/"play").rename(destination)
+    report('done', 1.0)
     print(f"Ready in {destination}")
+
+
+def keep(work, destination):
+    """Keep the release executable, so a later adapter needs no disc."""
+    saved = destination/EXECUTABLE
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(work/"cab/App_Executables/ds9dw.exe", saved)
+    saved.chmod(0o600)
+
+
+def update(destination, report=None):
+    """Rebuild the adapter from the kept executable, with no disc at hand."""
+    report = report or (lambda stage, progress=None: None)
+    saved = destination/EXECUTABLE
+    if not saved.is_file():
+        raise FileNotFoundError(saved)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        work = Path(temp)
+        (work/"play").mkdir()
+        (work/"cab/App_Executables").mkdir(parents=True)
+        shutil.copyfile(saved, work/"cab/App_Executables/ds9dw.exe")
+        report('link', 0.0)
+        subprocess.run(["bash", str(ROOT/"src/build.sh"), str(work), "--runtime-only"], check=True)
+        (work/"play/dominion").replace(destination/"dominion")
+    report('done', 1.0)
+
 
 if __name__ == "__main__":
     os.umask(0o077)
@@ -73,4 +134,7 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--update-runtime", action="store_true")
     args = parser.parse_args()
-    prepare(args.image.resolve(), args.destination.resolve(), args.update_runtime)
+    try:
+        prepare(args.image.resolve(), args.destination.resolve(), args.update_runtime)
+    except Unsupported as error:
+        raise SystemExit(str(error))

@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "id": "dominion-wars",
+  "name": "Star Trek: Deep Space Nine - Dominion Wars",
+  "edition": "USA 1.01",
+  "install": "dominion-wars-usa",
+  "experimental": false,
+  "viewer": true,
+  "dump": {
+    "extensions": [
+      ".bin"
+    ],
+    "hint": "The BIN track of your own USA 1.01 disc, beside its CUE sheet.",
+    "bytes": 647126928
+  },
+  "options": [
+    {
+      "id": "hd",
+      "default": false,
+      "summary": "Every HD effect and the highest hull detail."
+    },
+    {
+      "id": "legacy-fleet",
+      "default": false,
+      "summary": "Replacement hulls imported from a prepared Star Trek: Legacy profile.",
+      "requires": "star-trek-legacy"
+    },
+    {
+      "id": "gl33",
+      "default": false,
+      "summary": "Render with OpenGL 3.3 instead of 4.6."
+    }
+  ],
+  "requires": {
+    "commands": [
+      "python3",
+      "unshield",
+      "gcc",
+      "cmake",
+      "ffmpeg"
+    ],
+    "libraries": [
+      "libc.so.6 (i386)",
+      "libX11.so.6 (i386)",
+      "SDL2",
+      "OpenGL",
+      "cairo",
+      "libpng",
+      "libcrypto"
+    ]
+  }
+}
