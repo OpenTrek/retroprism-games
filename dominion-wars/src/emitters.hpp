@@ -93,6 +93,23 @@ inline Lamps emitters(int group,int sheet,int x,int y,const uint32_t *pixels,int
         if(x<20&&y>154&&y<216)light[2]=window(190);
         if(x>=44&&x<86&&y>=236&&y<244)light[2]=power((b-r-45)*3);
     }
+    else if(group==29||group==74){
+        light[1]=power(std::min({(b-183)*4,(b-g-12)*6,(r-g+4)*6}));
+    }else if(!sheet&&(group==46||group==47||group==50||group==51||group==54||group==67||group==68)){
+        // Saturated yellow panels. Tan plating keeps more blue.
+        light[2]=power(std::min((r-190)*4,(r-b-95)*3));
+        if(group==51)light[0]=power(std::min((r-150)*4,(r-g-90)*3));
+        if(!light[0]&&!light[2]&&(group==46||group==47||group==50))light[2]=window(185);
+    }else if(group==46&&sheet){
+        // Orange reactor ports in the upper left corner.
+        if(x<30&&y<74)light[2]=power(std::min((r-190)*4,(r-b-95)*3));
+    }else if(group==65&&!sheet){
+        light[0]=power(std::min((r-150)*4,(r-g-90)*3));
+    }else if(group==72){
+        // The outer red lines are paint. The hub and the ports are lamps.
+        if((x>112&&x<132&&y>54&&y<74)||(x>184&&y>204&&y<224))
+            light[0]=power(std::min((r-150)*4,(r-g-90)*3));
+    }
     if(light[0]||light[1])light[2]=0;
     return light;
 }

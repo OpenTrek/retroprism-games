@@ -1,6 +1,7 @@
 #pragma once
 #include "protocol.h"
 #include "visual/gl.hpp"
+#include "visual/i18n.hpp"
 #include <SDL.h>
 #include <cairo.h>
 #define GL_GLEXT_PROTOTYPES
@@ -43,33 +44,39 @@ class DevPanel {
         cairo_rectangle(cr,x,y,w,h);
         cairo_fill(cr);
     }
-    void label(int x,int y,const std::string &str,int size,unsigned c){
+    void label(int x,int y,const std::string &str,int size,unsigned c,bool right=false){
         cairo_set_source_rgb(cr,(c>>16)/255.,((c>>8)&255)/255.,(c&255)/255.);
         cairo_set_font_size(cr,size);
-        cairo_move_to(cr,x,y);
+        cairo_text_extents_t bounds;
+        cairo_text_extents(cr,str.c_str(),&bounds);
+        cairo_move_to(cr,right?x-bounds.x_advance:x,y);
         cairo_show_text(cr,str.c_str());
     }
+    void label(int x,int y,retro::i18n::Id id,unsigned c,bool right=false){
+        label(x,y,retro::i18n::text(id),retro::i18n::entries[id].size,c,right);
+    }
     void paint(){
+        namespace i18n=retro::i18n;
         constexpr unsigned white=0xf1f5f9,muted=0x8aa0b8,gold=0xf2c14e,cyan=0x58d6e8;
         cairo_set_operator(cr,CAIRO_OPERATOR_SOURCE);
         box(0,0,W,H,0x081322,.96);
         cairo_set_operator(cr,CAIRO_OPERATOR_OVER);
         box(0,0,W,3,gold);
-        label(24,34,"RETROPRISM    /    DESARROLLO",15,gold);
+        label(24,34,i18n::DevHeader,gold);
         label(W-48,34,"F4",15,gold);
-        label(24,70,"Ir a una misión",27,white);
-        label(Left+14,Top-12,"Federación",17,cyan);
-        label(Left+Column+Gap+14,Top-12,"Dominion",17,cyan);
+        label(24,70,i18n::DevTitle,white);
+        label(Left+14,Top-12,i18n::Federation,cyan);
+        label(Left+Column+Gap+14,Top-12,i18n::Dominion,cyan);
         for(int s=0;s<CampaignSides;++s)for(int m=0;m<CampaignMissions;++m){
             const int x=Left+s*(Column+Gap),y=Top+m*Row;
             const bool picked=s==side&&m==mission;
             box(x,y,Column,Row-3,picked?0x24435b:0x102338);
             if(picked)box(x,y,4,Row-3,gold);
-            label(x+14,y+21,"Misión "+std::to_string(m+1),16,white);
-            if(s==currentSide&&m==currentMission)label(x+Column-62,y+21,"actual",13,gold);
+            label(x+14,y+21,i18n::text(i18n::Mission,std::to_string(m+1)),i18n::entries[i18n::Mission].size,white);
+            if(s==currentSide&&m==currentMission)label(x+Column-14,y+21,i18n::Current,gold,true);
         }
-        label(24,464,"↑ ↓ ← →  Elegir     Enter o clic  Ir     F4 / Esc  Cerrar",14,white);
-        label(24,494,"Flota vacía, 250000 créditos y capitanes de rango 5.",14,muted);
+        label(24,464,i18n::DevKeys,white);
+        label(24,494,i18n::DevNote,muted);
         cairo_surface_flush(surface);
         glBindTexture(GL_TEXTURE_2D,texture);
         glTexSubImage2D(GL_TEXTURE_2D,0,0,0,W,H,GL_BGRA,GL_UNSIGNED_BYTE,

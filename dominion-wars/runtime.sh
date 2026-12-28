@@ -20,7 +20,7 @@ legacy_fleet() {
     export DW_LEGACY_FLEET="$run/legacy-fleet"
     local manifest="$DW_LEGACY_FLEET/manifest.json"
     local group rebuild=${DW_LEGACY_REBUILD:-0}
-    for group in 31 32 34 36 38 39 40 41 43 44 45 48 49 52 55 64; do
+    for group in 31 32 34 36 38 39 40 41 43 44 45 48 49 50 52 53 55 62 64; do
         [[ -s "$DW_LEGACY_FLEET/$group.rpl" && -s "$DW_LEGACY_FLEET/interiors/$group.rpl" ]] || rebuild=1
     done
     if [[ ! -s "$manifest" || "$importer" -nt "$manifest" ||

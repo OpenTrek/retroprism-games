@@ -2,6 +2,8 @@
 #include "frame-pacer.hpp"
 #include "shields.hpp"
 #include "sprites.hpp"
+#include "backdrops.hpp"
+#include "twin-hull.hpp"
 #include "effects-preview.hpp"
 #include "hud.hpp"
 #include "artwork.hpp"
@@ -234,12 +236,13 @@ static void run(SDL_Window *win){
         catch(const std::exception &e){fprintf(stderr,"Original pause screens: %s\n",e.what());}
     }
     std::unordered_map<std::string,int> legacyDamageKeys;
+    hull::Twins galorKeldon;
     if(archive)for(auto entry:catalog::ships){
         int i=hd::slotForGroup(entry.group);
-        if(i<0||(!fleet[i].body.mask&&(!legacyFleet||!std::ifstream(legacy::file(entry.group)))))continue;
+        // The Keldon shares the sheets of the Galor, but not its hull.
+        if(i<0||hd::groups[i]!=entry.group||(!fleet[i].body.mask&&(!legacyFleet||!std::ifstream(legacy::file(entry.group)))))continue;
         try{
             fleet[i].ship=std::make_unique<hull::Model>(*archive,entry);
-            if(fleet[i].body.mask)fleet[i].ship->prepare(fleet[i].body.level());
             fleet[i].replacement=legacy::Mesh::load(ctx,fleet[i].ship->source);
             if(fleet[i].replacement){
                 fprintf(stderr,"Legacy %s: %u triangles\n",hd::names[i],fleet[i].replacement->triangles());
@@ -259,6 +262,9 @@ static void run(SDL_Window *win){
             fleet[i].ship.reset();
         }
     }
+    if(archive&&fleet[hd::Galor].replacement)for(auto entry:catalog::ships)if(entry.group==39||entry.group==63)
+        for(unsigned stage=0;stage<=3;++stage)
+            galorKeldon.add(archive->load(entry,{stage,stage,stage,stage}),entry.group==63);
     std::unique_ptr<preview::Effects> fx;
     preview::ShieldFrames shieldFrames;
     if(archive)try{
@@ -275,18 +281,17 @@ static void run(SDL_Window *win){
     archive.reset();
     std::unordered_map<GLuint,int> shipTextures,storm,shieldTextures,legacySheets;
     std::unordered_map<GLuint,sprites::Kind> combatSprites;
+    std::unordered_set<GLuint> skies;
     std::unordered_map<GLuint,std::string> damageSheets;
     std::unordered_set<GLuint> sabreWarp;
     std::unordered_map<GLuint,int> materials;
-    // Preload the first mission and private maps. Other fleet packs can
-    // occupy over 1 GiB, so upload those only when their atlases arrive.
+    // Preload the first mission. The other packs would fill the memory of an
+    // 8 GB card, so upload each one only when its atlas arrives.
     for(int i=0;i<hd::Count;++i){
         if((i==hd::Moon&&profiles.moon.original)||(i==hd::Earth&&profiles.earth.original))continue;
         auto &pack=library.pack[i];
         if(allHD)pack.mask=hd::all|(pack.prefer2K?hd::scaled:0u);
-        // New worlds use one atlas each. Upload only those used in this mission.
-        if(i>=hd::Luna)continue;
-        if(i>=hd::Achilles&&!pack.prefer2K&&!(pack.mask&hd::variants))continue;
+        if(i>=hd::Achilles)continue;
         if(!pack.mask||!pack.load(i))continue;
         // A private 4K source may exist without a prebuilt 2K companion.
         if(allHD&&!pack.prefer2K&&pack.available4K&&pack.proceduralSource.empty()&&pack.load4K(i,true))
@@ -372,6 +377,7 @@ static void run(SDL_Window *win){
             storm.erase(tex);
             shieldTextures.erase(tex);
             combatSprites.erase(tex);
+            skies.erase(tex);
             originals.erase(tex);
             materials.erase(tex);
             highClouds.erase(tex);
@@ -422,7 +428,7 @@ static void run(SDL_Window *win){
                 }
             }
             std::string key;
-            bool identify=legacyFleet||hdUI||!spriteKinds.empty()||(fx&&p.w==64&&p.h==64)||(p.w==p.h&&(p.w==128||p.w==256))||planetMode>=0||orbital||!settings.cloudLayer;
+            bool identify=allHD||legacyFleet||hdUI||!spriteKinds.empty()||(fx&&p.w==64&&p.h==64)||(p.w==p.h&&(p.w==128||p.w==256))||planetMode>=0||orbital||!settings.cloudLayer;
             bool overridePNG=p.id>1&&mods.replace(pixels,p.w,p.h,identify?&key:nullptr);
             if(hdUI&&!overridePNG&&!key.empty()&&!hud::button(key,pixels,p.w,p.h))
                 art.upgrade(key,pixels,p.w,p.h,tex);
@@ -433,6 +439,15 @@ static void run(SDL_Window *win){
                 auto sprite=shieldFrames.find(key);
                 if(sprite!=shieldFrames.end())shieldTextures[tex]=sprite->second;
             }
+            if(allHD&&!overridePNG)if(auto sky=backdrops::upgrade(key,pixels,p.w,p.h)){
+                skies.insert(tex);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,p.w,p.h,0,GL_RGBA,GL_UNSIGNED_BYTE,pixels.data());
+                glGenerateMipmap(GL_TEXTURE_2D);
+                // Points one or two pixels wide fade in the smaller levels.
+                if(sky->kind==backdrops::Kind::Stars)glTexParameterf(GL_TEXTURE_2D,GL_TEXTURE_LOD_BIAS,-1.f);
+                fprintf(stderr,"HD backdrop %s %dx%d\n",sky->name,p.w,p.h);
+                continue;
+            }
             int slot=hd::match(key);
             if(legacyFleet&&!overridePNG){
                 if(key=="64x64-2091f79dbe3748eab0698b1b2ff969bf21e7342b010986f55c2407b8949f2007")
@@ -442,10 +457,16 @@ static void run(SDL_Window *win){
                 if(hd::ship(slot))legacySheets[tex]=hd::primary(slot);
                 else if(damage!=legacyDamageKeys.end())legacySheets[tex]=damage->second;
             }
-            if(slot>=hd::Achilles&&!overridePNG&&library.pack[slot].mask)
-                library.pack[slot].load(slot);
+            if(slot>=hd::Achilles&&!overridePNG&&library.use(slot,SDL_GetTicks())){
+                // A private 4K source may exist without a prebuilt 2K companion.
+                auto &pack=library.pack[slot];
+                if(allHD&&hd::ship(slot)&&!pack.prefer2K&&pack.available4K&&pack.proceduralSource.empty()&&pack.load4K(slot,true))
+                    pack.mask|=hd::scaled;
+            }
             if(hd::ship(slot)&&!overridePNG){
                 shipTextures[tex]=slot;
+                auto &style=fleet[hd::primary(slot)];
+                if(style.ship&&style.body.mask&&style.ship->level<0)style.ship->prepare(style.body.level());
                 if(fleet[hd::primary(slot)].lights.mask||library.pack[slot].atlasLamps)
                     library.pack[slot].prepareLamps(slot,pixels.data());
             }
@@ -550,9 +571,17 @@ static void run(SDL_Window *win){
                     if(!(c.depth>=1&&c.depth<=1224))return 0;
                     return unsigned(c.depth)*hd::Count+it->second;
                 };
+                // Only the Galor has a replacement, so leave Keldon hulls alone.
+                std::unordered_map<unsigned,int> twins;
+                if(!galorKeldon.empty())for(const Draw &d:draws){
+                    unsigned key=legacyKey(d);
+                    if(key&&key%hd::Count==hd::Galor)
+                        twins[key]+=galorKeldon.vote(vertices.data()+d.offset,d.cmd.count);
+                }
                 if(legacyFleet)for(const Draw &d:draws){
                     unsigned key=legacyKey(d);
                     if(!key||replacements.count(key))continue;
+                    if(auto twin=twins.find(key);twin!=twins.end()&&twin->second<0)continue;
                     auto &c=d.cmd;
                     int slot=key%hd::Count;
                     auto &style=fleet[slot];
@@ -752,6 +781,7 @@ static void run(SDL_Window *win){
                         if(match!=planets.end()&&match->second==126&&!settings.cloudLayer)continue;
                         unsigned effects=world&&!originals.count(d.texture)?overlay.modules(c.flags,d.texture):0u;
                         if(layer)effects|=retro::gl::Linear;
+                        if(skies.count(d.texture))effects|=retro::gl::Mipmapped;
                         if(hdUI&&d.texture&&!depth&&!layer&&!(c.flags&retro::gl::Lines)&&
                            (!world||geometry))effects|=layerFlags;
                         if(match!=planets.end()&&planetMode>=0)
@@ -765,7 +795,7 @@ static void run(SDL_Window *win){
                         auto material=materials.find(d.texture);
                         bool hdDraw=world&&depth&&material!=materials.end()&&
                             !(c.flags&(retro::gl::Lines|retro::gl::Add|retro::gl::AlphaAdd))&&
-                            (hd::ship(material->second)||d.globe.count);
+                            (hd::ship(material->second)||hd::wreck(material->second)||d.globe.count);
                         bool highCloud=world&&moon.useClouds4K()&&highClouds.count(d.texture);
                         if(highCloud){
                             moon.bindClouds(canvas);
@@ -773,6 +803,7 @@ static void run(SDL_Window *win){
                         }
                         if(hdDraw){
                             int slot=material->second;
+                            library.use(slot,SDL_GetTicks());
                             library.pack[slot].bind(canvas,slot,false);
                             if(capture&&frame==100)
                                 fprintf(stderr,"HD draw %s mask %u triangles %u\n",

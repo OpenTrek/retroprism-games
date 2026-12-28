@@ -7,6 +7,12 @@ while (( $# )); do
     case "$1" in
         --legacy) legacy=1 ;;
         --dev) export DW_DEV=1 ;;
+        --lang)
+            case "${2:-}" in
+                en|es) export RETROPRISM_LANG="$2" ;;
+                *) echo "Usage: --lang en|es" >&2; exit 2 ;;
+            esac
+            shift ;;
         --sabre) export DW_MODS="$game/sabre-test" ;;
         --hd-all) export DW_HD_ALL=1 DW_HUD_HD=1 DW_COMBAT_DAMAGE=1 ;;
         *) break ;;

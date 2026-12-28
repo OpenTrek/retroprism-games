@@ -119,7 +119,7 @@ class ImportTest(unittest.TestCase):
         np.testing.assert_allclose(inner[:, 2], -.25/np.sqrt(2))
         logo = triangle((b"registry", b"", b"", b"", b""))
         data += node(b"stlogo", 16, 1.01, logo)
-        (w, idx, maps), _ = hull(data, None, b"stlogo")
+        (w, idx, maps), _ = hull(data, None, (b"stlogo",))
         np.testing.assert_array_equal(w[:3], v)
         np.testing.assert_array_equal(idx, range(6))
         np.testing.assert_allclose(w[3:, 2], .01/np.sqrt(2), atol=1e-6)
@@ -135,6 +135,19 @@ class ImportTest(unittest.TestCase):
             atlas = atlas_for(Path(root), maps, 2, {"metal": ((0, 0, 0), (1, 1, 1), (.5, .5, .5), 10)})
         self.assertEqual(atlas[1024, [1024, 1027], 3].tolist(), [0, 255])
         self.assertEqual(atlas[5, 1030, 3], 77)
+
+    def test_fourth_material(self):
+        maps = [(f"m{i}", "normal", "spec", "") for i in range(4)]
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)/"textures/dds"
+            directory.mkdir(parents=True)
+            for name in ("m0", "m1", "m2", "m3", "normal", "spec"):
+                Image.new("RGBA", (4, 4), (90, 90, 90, 255)).save(directory/(name+".dds"))
+            values = {m[0]: ((0, 0, 0), (1, 1, 1), (.5, .5, .5), 10+i) for i, m in enumerate(maps)}
+            atlas = atlas_for(Path(root), maps, 2, values)
+        # No slot looks like a decal, and the fourth color map stays in place.
+        self.assertEqual(atlas[1024, 1024:1036, 3].tolist(), [0, 0, 10, 0, 0, 11, 0, 0, 12, 0, 0, 13])
+        self.assertEqual(atlas[1025, 1024].tolist(), [90, 90, 90, 255])
 
     def test_truncation(self):
         data = triangle()[:-1]

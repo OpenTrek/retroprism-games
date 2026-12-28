@@ -11,9 +11,15 @@ import numpy as np
 from PIL import Image
 
 FLEET = {32: "f_defiant", 34: "f_akira", 36: "f_galaxy", 38: "f_ds9",
-         41: "k_brel", 43: "k_vorcha", 52: "k_neghvar"}
+         41: "k_brel", 43: "k_vorcha", 50: "k_ktinga", 52: "k_neghvar",
+         53: "r_dderidex", 62: "f_oberth"}
+# Legacy's K'Vort is a Bird-of-Prey and its shipyards and starbases have other
+# layouts, so groups 51 and 65 to 70 keep the archive hull.
 # Registry overlays: a separate alpha-tested node with a color map only.
-DECALS = {32: b"stlogo"}
+DECALS = {32: (b"stlogo",), 62: (b"stlogo", b"r_logo", b"l_logo")}
+# Two small Oberth dishes reuse the hull texture with a brighter highlight.
+# The atlas holds one set of coefficients per texture, so use the hull's.
+SHARED = {62: {"sensor_array": "f_oberth_a"}}
 BLENDER_MODELS = {31: Path(__file__).with_name("achilles")/"Achilles.npz",
                   39: Path(__file__).with_name("galor")/"Galor.npz",
                   40: Path(__file__).with_name("hideki")/"Hideki.npz",
@@ -100,7 +106,7 @@ def geometry(data, interior, properties=None, decal=None):
             continue
         flags, _, npos, nn, nuv, parts = struct.unpack_from("<I5H", data, p+58)
         is_interior = flags == 16 and node.startswith(b"in_")
-        if not (node == decal if decal else is_interior if interior else flags == 18):
+        if not (node in decal if decal else is_interior if interior else flags == 18):
             continue
         rotation = np.array(transform[:9]).reshape(3, 3)
         offset = p+72
@@ -142,7 +148,9 @@ def hull(data, properties=None, decal=None):
     # Share the exterior transform so the recessed shell stays in register.
     inner, faces, maps = geometry(data, True)
     inner[:, :3] = (inner[:, :3]-center)/radius
-    require(maps == [("damageinterior", "", "", "damageinterior_glow")], "unexpected interior")
+    # Some hulls name no glow map. The shared damage atlas supplies it.
+    require(len(maps) == 1 and maps[0][:3] == ("damageinterior", "", "") and
+            maps[0][3] in ("", "damageinterior_glow"), "unexpected interior")
     require(np.abs(inner[:, :3]).max() <= 1.001, "interior outside hull bounds")
     inner[:, 3:6] /= np.linalg.norm(inner[:, 3:6], axis=1, keepdims=True)
     require(np.isfinite(inner).all(), "invalid interior normals")
@@ -184,8 +192,9 @@ def atlas_for(game, materials, grid, properties=None):
 
 
 def material_pixels(atlas, materials, properties):
-    # RPL1 stores the coefficients in the unused fourth diffuse tile.
-    require(len(materials) <= 3, "no space for material table")
+    # RPL1 stores the coefficients in the first texels of the fourth diffuse
+    # tile. A fourth material loses only that corner of its color map.
+    require(len(materials) <= 4, "no space for material table")
     tile = len(atlas)//4
     for slot, maps in enumerate(materials):
         if not any(maps[1:]):
@@ -196,6 +205,7 @@ def material_pixels(atlas, materials, properties):
         values = np.array([ambient, diffuse, specular])
         require(np.all((0 <= values) & (values <= 1)) and 0 < exponent <= 255, "material range")
         x = tile + slot*3
+        atlas[tile, x:x+2, 3] = 0
         atlas[tile, x:x+3, :3] = np.rint(values[:, ::-1]*255)
         atlas[tile, x+2, 3] = round(exponent)
 
@@ -257,7 +267,10 @@ def main():
     for group, name in FLEET.items():
         data = (args.game/"m3d"/(name+".m3d")).read_bytes()
         properties = {}
-        (v, idx, maps), (inner, faces) = hull(data, (material_table(data), properties), DECALS.get(group))
+        table = material_table(data)
+        for source, target in SHARED.get(group, {}).items():
+            table[source] = table[target]
+        (v, idx, maps), (inner, faces) = hull(data, (table, properties), DECALS.get(group))
         models[group] = write_pack(args.output/f"{group}.rpl", v, idx, atlas_for(args.game, maps, 2, properties))
         models[group].update(model=name, maps=maps, materials=properties, tile=1024,
                              interior=write_pack(interiors/f"{group}.rpl", inner, faces, damage_atlas))

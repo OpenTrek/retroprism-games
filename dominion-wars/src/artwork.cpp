@@ -4,6 +4,7 @@
 #include "type.hpp"
 #include "chart.hpp"
 #include "plates.hpp"
+#include "portrait.hpp"
 #include "visual/mods.hpp"
 #include "visual/gl.hpp"
 #include <cairo.h>
@@ -748,6 +749,7 @@ void Artwork::prepare(const Archive &a,const std::filesystem::path &remasters){
     for(int i=1;i<=60;++i){
         auto small=bitmap(a,11,i,11,0);
         auto &large=images[i]=bitmap(a,11,i+60,11,0);
+        photographs.insert(i);
         slot(small,i,273,82);
         slot(large,i,627,191);
         for(int k=0;k<6;++k){
@@ -1048,6 +1050,11 @@ void Artwork::prepare(const Archive &a,const std::filesystem::path &remasters){
     if(trace)fprintf(stderr,"UI catalog: %zu sprites, %zu menu patches\n",sprites.size(),patches.size());
 }
 
+const Image &Artwork::photograph(int id){
+    auto &im=images.at(id);
+    if(photographs.erase(id))im=portrait::enlarge(im);
+    return im;
+}
 void Artwork::invalidate(unsigned original){
     pointers.erase(original);
     auto it=variants.find(original);
@@ -1084,7 +1091,7 @@ bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &
     if(portrait||navigation){
         Surface surface(out);
         cairo_scale(surface.cr,scale,scale);
-        if(portrait)paint(surface.cr,face->second,0,0,s.w,s.h,true);
+        if(portrait)paint(surface.cr,photograph(s.index),0,0,s.w,s.h,true,true);
         else symbol(surface.cr,s.group,s.index);
         cairo_surface_flush(surface.s);
         if(cairo_status(surface.cr)!=CAIRO_STATUS_SUCCESS)return false;
@@ -1316,7 +1323,8 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
             else fprintf(stderr,"UI menu %d,%d %d %s\n",p.x,p.y,p.image,p.label.c_str());
         }
         cairo_save(cr);
-        const auto &im=images.at(p.image);
+        const auto &im=photograph(p.image);
+        const bool captain=p.image>0&&p.image<=60;
         if(p.chartLabel()||p.image==chart::plate){
             cairo_identity_matrix(cr);
             paint(cr,im,p.x*9/5-l,p.y*9/5-t,im.w,im.h);
@@ -1327,7 +1335,7 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
                 cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
             }
             cairo_clip(cr);
-            paint(cr,im,p.x,p.y,p.w,p.h,false,p.replaced);
+            paint(cr,im,p.x,p.y,p.w,p.h,false,p.replaced||captain);
         }
         cairo_restore(cr);
     }

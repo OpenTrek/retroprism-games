@@ -41,6 +41,9 @@ class Artwork {
     struct Panels { catalog::Image standard,classic; };
     std::unordered_map<std::string,Panels> prepared;
     std::map<int,catalog::Image> images;
+    // Captain photographs are enlarged when a screen first shows them.
+    std::unordered_set<int> photographs;
+    const catalog::Image &photograph(int id);
     std::unordered_map<unsigned,unsigned> variants;
     std::unordered_set<unsigned> pointers; // Textures holding a mission pointer.
     std::vector<Patch> patches;

@@ -23,7 +23,7 @@ Prepare the two retail profiles once. The first mod run needs NumPy and Pillow w
 
 The viewer opens on the Sabre in bow view. Drag the divider, press A for full view, O for the original, V for the bow or use the arrow keys to change ships. Press X for damage, click the Legacy hull on side B and repeat at the same spot to breach the plating. Drag to inspect the back, Z to undo, D to repair and X to leave the test. The wireframe and hull/lighting editors use the Dominion Wars models. Launch without `--legacy` to disable the mod. No saved material settings change on activation.
 
-The importer reads the exterior and interior Mad3D_SW 2.3 meshes of Defiant (32), Akira (34), Galaxy (36), Deep Space Nine (38), B’rel (41), Vor’cha (43) and Negh’Var (52). The [USS Achilles](mods/legacy/achilles/Achilles.blend) (31) and [USS Yeager](mods/legacy/sabre/Sabre.blend) (55) were modelled separately in Blender from the supplied orthographic and perspective references. The [Galor](mods/legacy/galor/Galor.blend) (39) uses a custom Blender model based on the proportions and markings of the local Dominion Wars ship. The [Hideki](mods/legacy/hideki/Hideki.blend) (40) follows the supplied dorsal and side views. Its Blender dimensions are 85.78 × 60.14 × 12.43 m. At runtime it uses the scale and −Y bow direction of the archive model. The [USS Appalachia](mods/legacy/steamrunner/Steamrunner.blend) (48) is a 244.4 m Steamrunner with a fixed NCC-52136 registry. It follows the supplied dorsal and side views. The game matches its scale and orientation to the original Steamrunner. The [Jem’Hadar Warship](mods/legacy/warship/Warship.blend) (44) has a split bow, swept wings and two pairs of violet emitters. The [Jem’Hadar Fighter](mods/legacy/fighter/Fighter.blend) (45) uses the supplied views for its swept aft fins, command section and violet drive. The [Jem’Hadar Strike](mods/legacy/strike/Strike.blend) (49) follows the proportions of the local ship with a forked bow, raised spine and two low nacelles. All three Jem’Hadar models face +Z in the archive with +Y up. The [Federation freighter](mods/legacy/cargo/Freighter.blend) (64) uses the same axes. It has five cargo modules, a forward cabin and two raised engines. Select 04 Achilles, 07 Galor, 11 Jem’Hadar Warship, 12 Jem’Hadar Fighter, 13 Jem’Hadar Strike, 14 Hideki, 15 Carguero or 16 Steamrunner under Flota and press A to inspect the full hull. Ships without a replacement keep their original geometry. The game keeps its simulation, weapons, hit detection and ship identities. Each tagged, aligned hull draws once across all its texture sheets. The adapter follows the local hull transform as the ship moves relative to its shield. With `--legacy`, it also tracks fixed structures so a station such as Deep Space Nine can receive the correct model in battle. After a hit the mod keeps the exterior and projects each contact onto its triangles. Repeated or heavy impacts cut the plating to reveal the matching interior. The heat fades while the breach stays attached to the ship. Marks belong to one ship and its creation tick. Unidentified instances use the ordinary renderer.
+The importer reads the exterior and interior Mad3D_SW 2.3 meshes of Defiant (32), Akira (34), Galaxy (36), Deep Space Nine (38), B’rel (41), Vor’cha (43), K’t’inga (50), Negh’Var (52), D’deridex (53) and Oberth (62). Legacy’s K’Vort is a Bird-of-Prey and its shipyards and starbases have other layouts, so those groups keep their original hulls. The [USS Achilles](mods/legacy/achilles/Achilles.blend) (31) and [USS Yeager](mods/legacy/sabre/Sabre.blend) (55) were modelled separately in Blender from the supplied orthographic and perspective references. The [Galor](mods/legacy/galor/Galor.blend) (39) uses a custom Blender model based on the proportions and markings of the local Dominion Wars ship. The [Hideki](mods/legacy/hideki/Hideki.blend) (40) follows the supplied dorsal and side views. Its Blender dimensions are 85.78 × 60.14 × 12.43 m. At runtime it uses the scale and −Y bow direction of the archive model. The [USS Appalachia](mods/legacy/steamrunner/Steamrunner.blend) (48) is a 244.4 m Steamrunner with a fixed NCC-52136 registry. It follows the supplied dorsal and side views. The game matches its scale and orientation to the original Steamrunner. The [Jem’Hadar Warship](mods/legacy/warship/Warship.blend) (44) has a split bow, swept wings and two pairs of violet emitters. The [Jem’Hadar Fighter](mods/legacy/fighter/Fighter.blend) (45) uses the supplied views for its swept aft fins, command section and violet drive. The [Jem’Hadar Strike](mods/legacy/strike/Strike.blend) (49) follows the proportions of the local ship with a forked bow, raised spine and two low nacelles. All three Jem’Hadar models face +Z in the archive with +Y up. The [Federation freighter](mods/legacy/cargo/Freighter.blend) (64) uses the same axes. It has five cargo modules, a forward cabin and two raised engines. Select 04 Achilles, 07 Galor, 11 Jem’Hadar Warship, 12 Jem’Hadar Fighter, 13 Jem’Hadar Strike, 14 Hideki, 15 Carguero or 16 Steamrunner under Flota and press A to inspect the full hull. Ships without a replacement keep their original geometry. The game keeps its simulation, weapons, hit detection and ship identities. Each tagged, aligned hull draws once across all its texture sheets. The adapter follows the local hull transform as the ship moves relative to its shield. With `--legacy`, it also tracks fixed structures so a station such as Deep Space Nine can receive the correct model in battle. After a hit the mod keeps the exterior and projects each contact onto its triangles. Repeated or heavy impacts cut the plating to reveal the matching interior. The heat fades while the breach stays attached to the ship. Marks belong to one ship and its creation tick. Unidentified instances use the ordinary renderer.
 
 The GLSL port reads the original ambient, diffuse, specular and shininess values for each material. Each exterior uses a 4096 × 4096 atlas with 1024 × 1024 tiles for color, tangent-space normals, specular and glow. Smaller source maps are resampled. Diffuse alpha lights the windows and engines independently of the mission tint. A depth pass casts shadows across the hull. Both halves of the viewer share the camera and main light direction. The preview adds a soft fill from the camera side. The two distant lights leave room for up to six nearby flashes, with hot impacts taking priority over combat sprites. The port filters highlights and glow separately with the Legacy kernels, then combines them before the HUD. A soft roll-off preserves detail in bright reflections.
 
@@ -81,7 +81,7 @@ Star Trek - Deep Space Nine - Dominion Wars (USA)/Star Trek - Deep Space Nine - 
 
 If your image is elsewhere, pass its quoted path to `./launch.sh` after any `--sabre` flag or set `DW_BIN` for either script. Relative paths start in your current working directory. On first launch, `prepare.py` checks the image and builds the game under `.local/dominion-wars-usa/` at the repository root. When the i386 adapter sources change, the launcher uses the verified BIN to update just the executable. If the image is unavailable, the installed executable remains in use.
 
-To start the first mission, follow **New Game → Federation Alliance Missions → Fleet Setup → Sabre → Captain → Monique Bilecki → Launch Fleet**. The game is in English. The RetroPrism panels use Spanish labels.
+To start the first mission, follow **New Game → Federation Alliance Missions → Fleet Setup → Sabre → Captain → Monique Bilecki → Launch Fleet**. The game is in English. The F1, F2, F3 and F4 panels are available in [English and Spanish](#telemetry-and-launch-options). The model viewer uses Spanish labels.
 
 The Sabre test (`./launch.sh --sabre` or `./test-sabre.sh`) applies a yellow 1024 × 1024 grid to the hull and its thumbnail. Quit with **F12** and run `./launch.sh` to return to the normal texture pack.
 
@@ -103,7 +103,7 @@ A jump starts a new campaign at that mission, with an empty fleet, 250000 credit
 
 The OpenGL game renderer enables the HD interface by default. Start with `DW_HUD_HD=0 ./launch.sh` for the original nearest-neighbor presentation. The switch applies at startup and leaves the F1 settings, pointer coordinates and saved model presets unchanged.
 
-**HUD HD Classic** is an optional reconstruction of the combat console. Open **F1**, press **←** from the first page to reach **Interfaz**, and use **Enter** to compare it with the standard HD interface during play. The setting is saved as `hud-hd-classic`. The `--hd-all` preset enables it for that session. `DW_HUD_HD=0` hides the interface page without clearing its saved choice.
+**HUD HD Classic** is an optional reconstruction of the combat console. Open **F1**, press **←** from the first page to reach **Interface**, and use **Enter** to compare it with the standard HD interface during play. The setting is saved as `hud-hd-classic`. The `--hd-all` preset enables it for that session. `DW_HUD_HD=0` hides the interface page without clearing its saved choice.
 
 The renderer rebuilds the fleet strip, preview frame, crew and weapon banks, radar bezel, contacts, command wheel and shield segments from local artwork and Cairo paths. The game still drives the grid, shield levels, weapon charge, portraits, preview camera and button states. Both skins retain their original colors and hit regions. The renderer traces the painted contours of pieces without dedicated paths and keeps unknown sprites and private PNG overrides. All elements use the centered classic layout.
 
@@ -137,7 +137,7 @@ For an installation made before this feature, [update the renderer](#update-the-
 
 Run `./viewer.sh` from `games/dominion-wars/` or `./viewer.sh --game dominion-wars` from the repository root. The native viewer reads the local USA 1.01 archive directly. It never launches the game process or exports meshes and textures. If the installation is missing, the script prepares it from the default disc location or `DW_BIN=/path/to/game.bin ./viewer.sh`. The first run builds the viewer and updates the renderer if necessary. Use `DW_GL33=1 ./viewer.sh` for OpenGL 3.3.
 
-The catalog includes 14 planets and moons, 15 ships (including the Steamrunner, Hideki and Federation freighter) and Deep Space Nine. The viewer reads original triangle indices, positions, normals, UVs and indexed textures, including the intact ship parts at the first level of detail. It uses the same RGB555 conversion, replacement PNG lookup and OpenGL texture sampling as the game. The camera, background and lighting are independent. L approximates the first mission's warm tint. The fleet damage preview runs independently of combat.
+The catalog includes 15 planets and moons, counting the shattered planet, 31 ships and 12 stations, docks and platforms. The viewer reads original triangle indices, positions, normals, UVs and indexed textures, including the intact ship parts at the first level of detail. It uses the same RGB555 conversion, replacement PNG lookup and OpenGL texture sampling as the game. The camera, background and lighting are independent. L approximates the first mission's warm tint. The fleet damage preview runs independently of combat.
 
 | Input | Action |
 | --- | --- |
@@ -248,7 +248,7 @@ For a restrained preview, start with F1, F2, F4 and F6. F3 and F5 share a weathe
 
 ### HD materials
 
-The HD panel is available for all 14 planets and moons and every entry in the Fleet tab. On any planet or moon, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
+The HD panel is available for all 15 planets and moons and every entry in the Fleet tab. On any planet or moon, H switches between the material controls and the global planet effects. The two panels store their settings separately. G applies the visible panel at the next game start. To use both, save each panel once. The game keeps its normal F1 menu.
 
 | Material key | Action on side B |
 | --- | --- |
@@ -289,6 +289,9 @@ Each world has one surface atlas. Install optional color maps in the following p
 | Storm Planet | `storm-planet` |
 | Gas Planet A, B, C | `gas-planet-a`, `gas-planet-b`, `gas-planet-c` |
 | Brown, Green, Purple Planet | `brown-planet`, `green-planet`, `purple-planet` |
+| Debris Planet | `debris-planet`, `debris-planet-core` |
+
+The Debris Planet keeps its broken mesh. It never becomes a smooth globe. The renderer uploads each fleet pack when the game first draws that ship and releases packs that have been out of view for 20 seconds once more than 16 are loaded.
 
 Badland Moon appears in the first mission. K also selects the optional grayscale `badland-moon/clouds-4k.png` at 4096 × 4096. U uses its 2048 × 2048 counterpart as well. C controls the separate cloud layer and G saves its visibility from the HD or global effects panel. Without the optional map the original clouds remain available. The animated F3 clouds on the planet effects panel are independent. F7 on the material panel adds a procedural amber glow to some dark basins. Disable it for a cooler surface.
 
@@ -314,6 +317,24 @@ Select a ship with **Tab** and the arrow keys. Use **T** to toggle the current p
 | Jem’Hadar Fighter | `jemhadar-fighter` | — |
 | Jem’Hadar Strike | `jemhadar-strike` | — |
 | Steamrunner | `steamrunner` | — |
+| Super Carrier, Super Cruiser | `super-carrier`, `super-cruiser` | `super-carrier-b` |
+| Hutet, Tonga, Norin | `hutet`, `tonga`, `norin` | `hutet-b`, `tonga-panels`, `norin-panels` |
+| K’t’inga, K’Vort’cha | `ktinga`, `kvort` | `kvort-panels` |
+| D’deridex, Raider, Marauder, Breen | `deridex`, `raider`, `marauder`, `breen` | — |
+| Cardassian and Klingon freighters | `cardassian-freighter`, `klingon-freighter` | — |
+| Bajoran assault vessel, Oberth | `bajoran-assault`, `oberth` | `oberth-panels` |
+| Starbase, fleet and Klingon docks | `starbase`, `fleet-dock`, `klingon-dock` | `starbase-b` |
+| Cardassian, Dominion and Federation sensor arrays | `cardassian-array`, `dominion-array`, `sensor-array` | — |
+| Weapon, Federation and Klingon platforms | `weapon-platform`, `federation-platform`, `klingon-platform` | — |
+| Asteroid platform, ketracel plant | `asteroid-platform`, `ketracel-base` | `ketracel-base-asteroid` |
+
+The Keldon shares the four sheets and the profiles of the Galor. The game applies the HD maps to its own hull without extra subdivision.
+
+### Space backdrops
+
+With `--hd-all`, the 26 skies and distant scenes use 49 HD textures. Star fields and star glows are redrawn from the original pixels. The 26 painted textures, such as nebulas, distant planets and debris, need private art named `<texture>.png` in `retroprism-materials/dominion-wars/backdrops/`, next to the ship maps. A missing file keeps the original, and a texture override in `mods/` takes precedence.
+
+### Material profiles
 
 One profile controls every sheet of a model. The viewer builds seven 2048 × 2048 maps per sheet from the local archive. The Galor uses four 128 × 128 sources. Their UV layout and alpha stay aligned with the original geometry. UV masks select the luminous regions of each model. The Hideki has warm engine lighting. The Sabre examples below also describe how to adjust the other ships. Direct texture replacements take precedence.
 
@@ -336,7 +357,7 @@ These settings start off and live in `.local/dominion-wars-usa/lighting-sabre.co
 
 ### Sabre hull
 
-The same hull controls work on all 15 ships and Deep Space Nine. In the fleet tab, **M** opens a split preview with subdivision and smooth normals enabled at the current model's settings. Orange edges show the original triangles and cyan edges show the refined surface. Both sides share the same filter, material and camera. Dedicated ship lights and bloom pause during this comparison. Press **W** to see the surface without edges, drag the divider or use the arrow keys to compare another model. **M** again leaves comparison mode. Changes stay in the preview until you press **G**.
+The same hull controls work on every ship and station. In the fleet tab, **M** opens a split preview with subdivision and smooth normals enabled at the current model's settings. Orange edges show the original triangles and cyan edges show the refined surface. Both sides share the same filter, material and camera. Dedicated ship lights and bloom pause during this comparison. Press **W** to see the surface without edges, drag the divider or use the arrow keys to compare another model. **M** again leaves comparison mode. Changes stay in the preview until you press **G**.
 
 Subdivision multiplies the original triangle count by 4, 16 or 64. The default level 2 takes the Defiant from 344 to 5,504 triangles and the Galaxy from 601 to 9,616. With `--hd-all`, level 3 raises those counts to 22,016 and 38,464 respectively. Bend limits scale with the model and the available space on both sides of each edge. Corner angles weight the smoothed normals. Hard edges, open boundaries and UV seams retain their original layout.
 
@@ -374,10 +395,10 @@ The viewer and the game share the OpenGL 3.3 implementation. Geometry is derived
 Open **F1**, press **→** for page 2 and use **↑ / ↓** and **Enter** to toggle each module. The existing `nebula` and `shields` keys keep their saved values. Both effects work with `DW_GL33=1` and are included in `--hd-all`.
 
 - **Badlands HD** identifies the storm from the cloud deck in group 141, which the campaign draws only in the first mission of each side. Other missions keep their original sky, and any local gas clouds from the same group stay where the game places them. The main camera's view and projection matrices place the cloud decks and plasma columns in world space. Each column has a fixed position and a swirling interior. Moving past one changes its apparent size and direction. The renderer clips the volume against opaque scene depth and leaves the HUD portrait alone. Ships crossing a column can take [plasma damage](#combat-damage).
-- **Impactos de escudo HD** uses the game's group 145 shield frames to select the faction color and time the wave. The renderer reconstructs the projected shield from its UV axes and subdivides the original 256 triangles into 4,096. The wave starts in the upper forward part of the shield because the draw command supplies no exact contact point. Unrecognized meshes, replacement textures and HUD portraits keep their normal rendering.
+- **HD shield impacts** uses the game's group 145 shield frames to select the faction color and time the wave. The renderer reconstructs the projected shield from its UV axes and subdivides the original 256 triangles into 4,096. The wave starts in the upper forward part of the shield because the draw command supplies no exact contact point. Unrecognized meshes, replacement textures and HUD portraits keep their normal rendering.
 - Press **P** with shields enabled to preview a repeating impact on the largest visible tagged ship. With no ship in view, the preview uses the center of the world view. Press **P** again or close F1 to stop. This preview leaves the simulation and hull damage unchanged.
 
-Both OpenGL 3.3 and 4.6 support all 17 modules. The first launch starts with all modules off. Enter and T immediately save your selection for this game, including modules waiting for an event. Both renderers and the Sabre texture test share the same settings. The menu shows **Guardado** after a successful write or **Sin guardar** if the changes only apply to this session.
+Both OpenGL 3.3 and 4.6 support all 17 modules. The first launch starts with all modules off. Enter and T immediately save your selection for this game, including modules waiting for an event. Both renderers and the Sabre texture test share the same settings. The menu shows **Saved** after a successful write or **Not saved** if the changes only apply to this session.
 
 The profile stores one switch per line in `$XDG_CONFIG_HOME/retroprism/dominion-wars/modules.conf`, falling back to `~/.config/retroprism/dominion-wars/modules.conf`. To reset all modules, close the game and remove that file. The impact preview and telemetry modes remain temporary. `DW_DETAIL=1` enables texture detail on top of the saved selection. It only becomes part of the file if you change a module.
 
@@ -408,7 +429,10 @@ CPU and RAM figures cover the system. GPU load and VRAM cover the whole device. 
 | `DW_DETAIL=1 ./launch.sh` | Start with texture detail enabled. |
 | `DW_STATS=full ./launch.sh` | Show full telemetry at launch. |
 | `DW_STATS=fps ./launch.sh` | Show only the FPS counter at launch. |
+| `./launch.sh --lang es` | Show the F1–F4 panels in Spanish. Use `en` for English. |
 | `DW_VOLUME=0 ./launch.sh` | Mute audio. |
+
+Without `--lang`, the panels follow `RETROPRISM_LANG` and then the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). Any other language uses English. Saved settings and log lines stay the same in every language.
 
 ## Custom textures
 

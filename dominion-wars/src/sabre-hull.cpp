@@ -224,7 +224,8 @@ std::vector<retro::gl::HullVertex> build(const catalog::Model &model,int level){
 }
 
 template<class T> static std::array<float,6> uvKey(const T *t){
-    return {t[0].u,t[0].v,t[1].u,t[1].v,t[2].u,t[2].v};
+    using catalog::texel;
+    return {texel(t[0].u),texel(t[0].v),texel(t[1].u),texel(t[1].v),texel(t[2].u),texel(t[2].v)};
 }
 Alignment::Alignment(const catalog::Model &model,int image){
     for(auto &part:model.parts){
@@ -240,22 +241,36 @@ Alignment::Alignment(const catalog::Model &model,int image){
 bool Alignment::fit(const retro::gl::Point *p,size_t size,float cx,float cy,bool viewer,
                     retro::gl::HullPose &pose)const{
     if(size!=count||!count)return false;
-    double a[4][8]{};
     std::vector<const std::vector<Triangle>*> matches;
     matches.reserve(count/3);
+    size_t unique=0;
     for(size_t i=0;i<size;i+=3){
         for(int j=0;j<3;j++){
             const auto &v=p[i+j];
-            if(!(v.q>0)||!std::isfinite(v.x+v.y+v.z+v.q+v.u+v.v)||
+            if(!(v.q>0)||!std::isfinite(v.x+v.y+v.z+v.q)||
                (!viewer&&v.color!=p[0].color))return false;
         }
         auto it=lookup.find(uvKey(p+i));
         if(it==lookup.end())return false;
         matches.push_back(&it->second);
-        if(it->second.size()!=1)continue;
+        unique+=it->second.size()==1;
+    }
+    // A symmetric station can repeat every UV triangle. Then pair repeated
+    // triangles in archive order. The final check rejects a wrong pairing.
+    const bool ordered=unique<4;
+    std::map<const std::vector<Triangle>*,size_t> seen;
+    double a[4][8]{};
+    for(size_t i=0;i<size;i+=3){
+        auto &options=*matches[i/3];
+        size_t choice=0;
+        if(options.size()!=1){
+            if(!ordered)continue;
+            choice=seen[&options]++;
+            if(choice>=options.size())return false;
+        }
         for(int j=0;j<3;j++){
             auto &v=p[i+j];
-            auto t=it->second.front()[j];
+            auto t=options[choice][j];
             double w=1./v.q;
             double row[]={t.x,t.y,t.z,1.,(v.x-cx)*w,(cy-v.y)*w,viewer?v.z:v.z*w,w};
             for(int k=0;k<4;k++)for(int l=0;l<8;l++)a[k][l]+=row[k]*row[l];

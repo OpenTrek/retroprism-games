@@ -16,8 +16,17 @@ enum Slot { Earth, Sabre, Moon, Defiant, DefiantA, Akira, AkiraA, Hideki, Hideki
     JemhadarWarship,
     JemhadarFighter,
     JemhadarStrike, Steamrunner,
+    AsteroidPlatform, SuperCarrier, SuperCarrierB, Ketracel,
+    KetracelAsteroid, Hutet, HutetB, Tonga,
+    TongaPanels, Ktinga, Kvort, KvortPanels,
+    Deridex, Norin, NorinPanels, Raider,
+    Marauder, CardassianFreighter, Breen, KlingonFreighter,
+    BajoranAssault, Oberth, OberthPanels, Starbase,
+    StarbaseB, FleetDock, KlingonDock, CardassianArray,
+    DominionArray, SensorArray, WeaponPlatform, FederationPlatform,
+    KlingonPlatform, SuperCruiser,
     Luna, Mars, Bajor, Cardassia, AR588, Storm, GasA, GasB, GasC,
-    Brown, Green, Purple, Count };
+    Brown, Green, Purple, Debris, DebrisCore, Count };
 constexpr const char *names[]={"earth","sabre","badland-moon",
     "defiant","defiant-a","akira","akira-a","hideki","hideki-panels","freighter",
     "achilles","achilles-a",
@@ -30,11 +39,24 @@ constexpr const char *names[]={"earth","sabre","badland-moon",
     "jemhadar-warship",
     "jemhadar-fighter",
     "jemhadar-strike","steamrunner",
+    "asteroid-platform", "super-carrier", "super-carrier-b", "ketracel-base",
+    "ketracel-base-asteroid", "hutet", "hutet-b", "tonga",
+    "tonga-panels", "ktinga", "kvort", "kvort-panels",
+    "deridex", "norin", "norin-panels", "raider",
+    "marauder", "cardassian-freighter", "breen", "klingon-freighter",
+    "bajoran-assault", "oberth", "oberth-panels", "starbase",
+    "starbase-b", "fleet-dock", "klingon-dock", "cardassian-array",
+    "dominion-array", "sensor-array", "weapon-platform", "federation-platform",
+    "klingon-platform", "super-cruiser",
     "luna","mars","bajor","cardassia","ar-588","storm-planet",
-    "gas-planet-a","gas-planet-b","gas-planet-c","brown-planet","green-planet","purple-planet"};
+    "gas-planet-a","gas-planet-b","gas-planet-c","brown-planet","green-planet","purple-planet",
+    "debris-planet","debris-planet-core"};
 constexpr int groups[]={102,55,106,32,32,34,34,40,40,64,31,31,36,36,36,38,38,39,39,39,39,41,43,43,52,44,45,49,48,
-    103,104,105,134,133,114,111,112,113,127,129,130};
+    28,29,29,30,30,46,46,47,47,50,51,51,53,54,54,56,57,58,59,60,61,62,62,65,65,66,67,68,69,70,71,72,73,74,
+    103,104,105,134,133,114,111,112,113,127,129,130,108,108};
 inline int slotForGroup(int group){
+    // The Keldon has its own hull but the same four sheets as the Galor.
+    if(group==63)group=39;
     for(int i=0;i<Count;++i)if(groups[i]==group)return i;
     return -1;
 }
@@ -69,12 +91,48 @@ constexpr std::string_view keys[]={
     "256x256-e8e1c922db65ab5dcc2f4bb23d8268c03fdf6423d4cb5ca5f5ad823f63de4c64",
     "256x256-18f413d24a2ad6502e3da5239cd761a5cda3e72189feeb32ab6e6c51d75199a5",
     "256x256-0fde3c55e5478904e7f1a69498683f1fcf520f711197c733b56142da2d01c417",
+    "256x256-4902512e1e58198fff3304091961179729a3c925123364f8da5da8742b2e3125",
+    "256x256-86f6c74f337a39831b867189e5ed19687261f861cd51f2e04598b8827aebd362",
+    "256x256-ef8ca40782c9881b3f31c31c92a36738abb2cb2f2f5635baa5f27b77b9bfbe39",
+    "256x256-bf2bb0dce299fb77f5010bcc8db791068f681c4e2f6f1ff86e98edaf4c670c56",
+    "256x256-5671a22fea121b0b6b10196aae1450c635e67a90597860c79d5e302c221a3558",
+    "256x256-0c069fc7955f98774c6d00c449d77ae13e001720a6b9315a70f26ca6124b265d",
+    "256x256-4440483a97fa8e1f735983f389006d2a670c2f80017aefcca24ffbd81cbd653b",
+    "256x256-fef43d22ba2410b91ae1dac54265ec3568873c8b455a802c1ec1a61c944a7cb8",
+    "256x256-7281e78173407d19c5a29d12eb37ecdc154208f25c198bad6f5bbd1496251677",
+    "256x256-b447f2c1c302be13398562bead8faebcb70a83904de70eba6735d43e4534ce4c",
+    "256x256-daa1fabbe27bc32bb2afa71241aade3af20009f3a4ace678c82bf6dc98e7ce28",
+    "256x256-eba45413afd0222d2f28e4f95a52f811a72cc1726c4489f7330e41b472b880d3",
+    "256x256-dea19977aed2eab8c73389bdf11331e3681721f991a3f2287ea2833a17eaa477",
+    "256x256-a80bf4d299149a928b03087f541c04e51103952b74f4b68bdb5cf6936153bb0d",
+    "256x256-dfd7bc83d79ae6021952e1859466d99078a6f6431af0d246227f031f9c412015",
+    "256x256-86fb4e1c249be2a43da4996677c1ba2ca7865a96faf50f5e5978f4e480771a99",
+    "256x256-780e67c6c4da0aac4f69b15dc2184e448007c010ebdca74954a408ef3eae77b9",
+    "256x256-f6ef2e480693ff0ff669c751998714fcbf21538d6f26feefdc058924aa2cddc0",
+    "256x256-8e89dd0a3b22e2549713e6b150ff9ee94ab9809357a3c4698540b78e838c0c1e",
+    "256x256-e368a23584714325759287f21f192d01ef0ef9bf96a56ad54bdaf60e728b1e6a",
+    "256x256-cba3ca997a95829b0b1b8399ff563513b0d2ce0d4d2087cd1c306fe8aed23d8e",
+    "256x256-4f429bfdfdb3cc90e602f573944aa973fbe31e4b5fa23f9359a033e96ec8b481",
+    "256x256-ea373c69d275a181ed32a64588617334d426fc7cc315c6ac3ae19e7262750f7c",
+    "256x256-f20a89c10f2fe643d8f21d65978040e4a0317afecde2f38fedad4e2fb9af8d7a",
+    "256x256-7c631e1afd0af818ef08e0ae76b13c9a9203063ba6f4a1b942b98012763b7a8a",
+    "256x256-537886a3e6553c9d82497a342871421d4c7b2f03d758c20295c33bea7e2211f1",
+    "256x256-0f8c9678c2d5c4c2e82592fe9f49508aa34b5e4e2524e3323be3a6cb8c890764",
+    "256x256-47750d857a75aff370ac2d2686df2e21d0363c3bf0542e22e3f6543039b6df09",
+    "256x256-20f0d68724bf17ddbfb433e5d04ccfca57cb82625522569a5092735dcb31572c",
+    "256x256-aa6a2c24bee88ec55b10d738fafb441ae1cbe015f71f591606b39c6b65d1719e",
+    "256x256-c13d668982d4534a170cb118899f230f1afaa2eecc56d7bd25b2ce9fcd46f13a",
+    "256x256-82da0eb5472e09a7cddb80b39e8908eabf2730f4c311d007f01c95e5c82f7d99",
+    "256x256-0a137d3a80d2d16eca36c3e1a60813452e4bbbf09e2b6fedbdb7f2fa4d7666e6",
+    "256x256-c17f4db377f079e81b73d54936d7d2314c5eb9035523dfc94522d9e10ee75725",
     planet::keyForGroup(groups[Luna]), planet::keyForGroup(groups[Mars]),
     planet::keyForGroup(groups[Bajor]), planet::keyForGroup(groups[Cardassia]),
     planet::keyForGroup(groups[AR588]), planet::keyForGroup(groups[Storm]),
     planet::keyForGroup(groups[GasA]), planet::keyForGroup(groups[GasB]),
     planet::keyForGroup(groups[GasC]), planet::keyForGroup(groups[Brown]),
-    planet::keyForGroup(groups[Green]), planet::keyForGroup(groups[Purple])
+    planet::keyForGroup(groups[Green]), planet::keyForGroup(groups[Purple]),
+    "256x256-c4635bb666b31f7d6a4118bc0c5f670787269298689d90850c16bd145c729075",
+    "256x256-1d9f837deac33ec3d6dc2f13fa3795d32bab38fc0f4ef4e39c8eb18c58fb7744"
 };
 static_assert(std::size(keys)==Count&&std::size(names)==Count&&std::size(groups)==Count);
 constexpr const char *files[]={"diffuse","normal","roughness","metallic","ao","height","emission"};
@@ -85,7 +143,9 @@ inline int match(std::string_view key){
     for(int i=0;i<Count;++i)if(key==keys[i])return i;
     return -1;
 }
-inline bool ship(int slot){return slot==Sabre||(slot>=Defiant&&slot<=Steamrunner);}
+inline bool ship(int slot){return slot==Sabre||(slot>=Defiant&&slot<Luna);}
+// A shattered planet is a solid mesh, so it never becomes a smooth globe.
+inline bool wreck(int slot){return slot==Debris||slot==DebrisCore;}
 inline bool oceanWorld(int slot){return slot==Earth||slot==Bajor||slot==Cardassia;}
 inline bool gasWorld(int slot){return slot>=GasA&&slot<=GasC;}
 inline int primary(int slot){return slotForGroup(groups[slot]);}
@@ -99,6 +159,8 @@ struct Pack {
     unsigned mask=0,saved=0;
     int size=0;
     bool tried=false,atlasLamps=false;
+    unsigned used=0;
+    void unload();
     unsigned color4K=0,clouds4K=0,lamps=0;
     void prepareLamps(int slot,const uint32_t *pixels);
     bool reduced=false,prefer2K=false;
@@ -130,10 +192,10 @@ struct Pack {
                 selected.texture[3]=lamps;
                 flags|=1024u;
                 if(group==39||group==40)flags|=2048u;
-                if(group==44||group==45||group==49)flags|=4096u;
+                if(group==44||group==45||group==49||group==29||group==74)flags|=4096u;
             }
         }
-        canvas.material(selected,flags,!ship(slot),viewer);
+        canvas.material(selected,flags,!ship(slot)&&!wreck(slot),viewer);
     }
     ~Pack();
     Pack()=default;
@@ -144,7 +206,13 @@ struct Pack {
     bool load(int slot);
 };
 struct Library {
+    // A mission uses a few packs of about 110 MB each. A campaign visits
+    // almost all of them, so release the ones that are no longer drawn.
+    static constexpr int limit=16;
+    static constexpr unsigned idle=20000; // Milliseconds since the last draw.
     Pack pack[Count];
+    bool use(int slot,unsigned now);
+    static int oldest(const Pack *packs,int count,int keep,unsigned now);
     explicit Library(int width=0,int height=0);
 };
 void bake();

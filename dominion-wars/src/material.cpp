@@ -79,7 +79,39 @@ void Pack::prepareLamps(int slot,const uint32_t *pixels){
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glBindTexture(GL_TEXTURE_2D,previous);
 }
-Pack::~Pack(){if(lamps)glDeleteTextures(1,&lamps);if(size)glDeleteTextures(4,maps.texture);if(color4K)glDeleteTextures(1,&color4K);if(clouds4K)glDeleteTextures(1,&clouds4K);}
+Pack::~Pack(){if(lamps)glDeleteTextures(1,&lamps);unload();}
+void Pack::unload(){
+    if(size)glDeleteTextures(4,maps.texture);
+    if(color4K)glDeleteTextures(1,&color4K);
+    if(clouds4K)glDeleteTextures(1,&clouds4K);
+    maps={};
+    color4K=clouds4K=0;
+    size=0;
+    tried=false;
+}
+int Library::oldest(const Pack *packs,int count,int keep,unsigned now){
+    int loaded=0,result=-1;
+    for(int i=0;i<count;++i){
+        if(!packs[i].size)continue;
+        ++loaded;
+        // The first packs stay for the whole session.
+        if(i<Achilles||i==keep||now-packs[i].used<idle)continue;
+        if(result<0||packs[i].used<packs[result].used)result=i;
+    }
+    return loaded>limit?result:-1;
+}
+bool Library::use(int slot,unsigned now){
+    auto &p=pack[slot];
+    p.used=now;
+    if(p.tried)return p.size!=0;
+    if(!p.mask||!p.load(slot))return false;
+    int old=oldest(pack,Count,slot,now);
+    if(old>=0){
+        fprintf(stderr,"HD released %s\n",names[old]);
+        pack[old].unload();
+    }
+    return true;
+}
 static std::vector<unsigned char> decode(fs::path path,int n,int channels){
     png_image img{};
     img.version=PNG_IMAGE_VERSION;
