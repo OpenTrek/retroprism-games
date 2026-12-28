@@ -19,7 +19,9 @@ while (( $# )); do
     esac
     shift
 done
-if [[ ! -x "$run/dominion" ]]; then
+if [[ -n $prebuilt ]]; then
+    link_prebuilt
+elif [[ ! -x "$run/dominion" ]]; then
     prepare_game "${1:-${DW_BIN:-}}"
 else
     for source_file in "$game"/src/{main.c,*.h,gfx.inc,arity,link.py,build.sh}; do
@@ -40,4 +42,8 @@ if [[ ${DW_HD_ALL:-0} == 1 || -n ${DW_LEGACY_FLEET:-} || -n ${DW_DEV:-} ]]; then
 fi
 cd "$run"
 ulimit -c 0
+# The packaged 32-bit libraries need nothing from the system, not even a loader.
+if [[ -n $prebuilt ]]; then
+    exec "$prebuilt/i386/ld-linux.so.2" --library-path "$prebuilt/i386" ./dominion
+fi
 exec ./dominion

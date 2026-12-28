@@ -21,7 +21,9 @@ needs_build() {
     return 1
 }
 
-if needs_build; then
+if [[ -n $prebuilt ]]; then
+    link_prebuilt
+elif needs_build; then
     build="$root/build-viewer/dominion-wars"
     cmake -S "$root" -B "$build" -DCMAKE_BUILD_TYPE=Release -DRETROPRISM_DOMINION=ON
     cmake --build "$build" --target model-viewer renderer -j4

@@ -3,6 +3,15 @@ game=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$game/../.." && pwd)
 run="${RETROPRISM_HOME:-$root/.local}/dominion-wars-usa"
 export DW_MODS="${DW_MODS:-$game/mods}"
+# A packaged runtime carries its binaries and never compiles anything.
+prebuilt="$root/prebuilt"
+if [[ -d "$prebuilt" ]]; then export RP_FFMPEG="$prebuilt/bin/ffmpeg"; else prebuilt=; fi
+
+# The package may be mounted somewhere else every time, so link on each start.
+link_prebuilt() {
+    local file
+    for file in renderer model-viewer audio-output; do ln -sfn "$prebuilt/bin/$file" "$run/$file"; done
+}
 
 prepare_game() {
     local name="Star Trek - Deep Space Nine - Dominion Wars (USA)"

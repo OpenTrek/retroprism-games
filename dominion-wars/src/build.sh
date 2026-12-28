@@ -10,6 +10,7 @@ gcc -m32 -std=gnu11 -O3 -msse2 -mfpmath=sse -fno-strict-aliasing -fno-omit-frame
 ld -m elf_i386 -o dominion.template -dynamic-linker /lib/ld-linux.so.2 -z noexecstack \
  --section-start=.dwtext=0x401000 --section-start=.dwconst=0x4b7000 --section-start=.dwstate=0x4ba000 --section-start=.dwzero=0x4e6000 --section-start=.dwres=0xab1000 \
  main.o retail.o -L/lib/i386-linux-gnu -l:libgcc_s.so.1 -l:libc.so.6 -l:libm.so.6 -l:libX11.so.6
+if [[ ${2:-} == --template-only ]]; then exit 0; fi
 # The template holds no release bytes until this step.
 python3 "$src/fill.py" dominion.template ../cab/App_Executables/ds9dw.exe ../play/dominion
 if [[ ${2:-} == --runtime-only ]]; then exit 0; fi

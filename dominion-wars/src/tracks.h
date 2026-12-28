@@ -10,7 +10,8 @@ static int decodeTrack(Voice *v,B *data,U bytes){
     int dst=memfd_create("dw-pcm",MFD_CLOEXEC);
     int ok=0;
     if(src<0||dst<0||write(src,data,bytes)!=bytes||lseek(src,0,SEEK_SET)<0)goto end;
-    char *args[]={"/usr/bin/ffmpeg","-nostdin","-loglevel","error","-f","bink",
+    char *ffmpeg=getenv("RP_FFMPEG"); // Set by a packaged runtime.
+    char *args[]={ffmpeg?ffmpeg:"/usr/bin/ffmpeg","-nostdin","-loglevel","error","-f","bink",
         "-i","pipe:0","-map","0:a:0","-vn","-ac","2","-ar","44100",
         "-f","s16le","pipe:1",NULL};
     pid_t pid=spawnAudio(args,src,dst);

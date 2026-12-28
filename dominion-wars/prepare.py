@@ -21,6 +21,25 @@ FILES = {
 }
 # The release executable is kept so the adapter can be rebuilt without the disc.
 EXECUTABLE = 'release/ds9dw.exe'
+# A packaged runtime ships its binaries here. A checkout compiles its own.
+PREBUILT = ROOT.parents[1]/'prebuilt'
+UNSHIELD = str(PREBUILT/'bin/unshield') if PREBUILT.is_dir() else 'unshield'
+
+
+def adapter_version():
+    """Which packaged adapter this is, or None when it is compiled here."""
+    template = PREBUILT/'dominion.template'
+    return hashlib.sha256(template.read_bytes()).hexdigest() if template.is_file() else None
+
+
+def assemble(work, runtime_only=False):
+    """Turn the release in work/ into something that runs, in work/play."""
+    if not PREBUILT.is_dir():
+        subprocess.run(["bash", str(ROOT/"src/build.sh"), str(work)] + (["--runtime-only"] if runtime_only else []), check=True)
+        return
+    sys.path.insert(0, str(ROOT/'src'))
+    from fill import fill
+    fill(PREBUILT/'dominion.template', work/"cab/App_Executables/ds9dw.exe", work/"play/dominion")
 
 
 class Unsupported(Exception):
@@ -78,28 +97,35 @@ def prepare(image, destination, update_runtime=False, report=None):
             for item, (sector, size) in wanted.items():
                 done = copy_resource(src, work/item, sector, size, report, done, total)
         report('install', 0.0)
-        extract = ["unshield", "-d", "cab", "x", "data1.cab", "ds9dw.exe"]
-        build = ["bash", str(ROOT/"src/build.sh"), str(work)]
+        extract = [UNSHIELD, "-d", "cab", "x", "data1.cab", "ds9dw.exe"]
         if update_runtime:
             # Stage the adapter on the same filesystem and leave all profile
             # data (including saves) in place even if extraction or linking fails.
             (work/"play").mkdir()
             subprocess.run(extract, cwd=work, check=True)
             report('link', 0.0)
-            subprocess.run(build + ["--runtime-only"], check=True)
+            assemble(work, runtime_only=True)
             keep(work, destination)
             (work/"play/dominion").replace(destination/"dominion")
+            stamp(destination)
         else:
             subprocess.run(extract + ["shipcapt.mis"], cwd=work, check=True)
             assets = work/"play/rs/missions"
             assets.mkdir()
             (work/"cab/Missions/shipcapt.mis").rename(assets/"shipcapt.mis")
             report('link', 0.0)
-            subprocess.run(build, check=True)
+            assemble(work)
             keep(work, work/"play")
+            stamp(work/"play")
             (work/"play").rename(destination)
     report('done', 1.0)
     print(f"Ready in {destination}")
+
+
+def stamp(destination):
+    """Remember which packaged adapter was used, so a newer one can replace it."""
+    if version := adapter_version():
+        (destination/'adapter-version').write_text(version + '\n')
 
 
 def keep(work, destination):
@@ -122,8 +148,9 @@ def update(destination, report=None):
         (work/"cab/App_Executables").mkdir(parents=True)
         shutil.copyfile(saved, work/"cab/App_Executables/ds9dw.exe")
         report('link', 0.0)
-        subprocess.run(["bash", str(ROOT/"src/build.sh"), str(work), "--runtime-only"], check=True)
+        assemble(work, runtime_only=True)
         (work/"play/dominion").replace(destination/"dominion")
+    stamp(destination)
     report('done', 1.0)
 
 
