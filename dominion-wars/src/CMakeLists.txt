@@ -14,6 +14,7 @@ set_target_properties(model-viewer PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_
 
 if(RETROPRISM_TESTS)
   enable_language(C)
+  add_test(NAME adapter_template COMMAND bash "${PROJECT_SOURCE_DIR}/tests/template.sh")
   add_executable(test_dominion_saves ${PROJECT_SOURCE_DIR}/tests/dominion-saves.c)
   target_include_directories(test_dominion_saves PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_compile_options(test_dominion_saves PRIVATE -Wall -Wextra -UNDEBUG)
