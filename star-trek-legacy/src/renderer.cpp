@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "visual/icon.hpp"
 #include "visual/gl.hpp"
 #define GL_GLEXT_PROTOTYPES
 #include <GL/glcorearb.h>
@@ -344,6 +345,7 @@ int main(int argc, char **argv) {
         flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     auto *window = SDL_CreateWindow("Star Trek: Legacy | RetroPrism", SDL_WINDOWPOS_CENTERED,
                                     SDL_WINDOWPOS_CENTERED, w, h, flags);
+    retro::windowIcon(window);
     SDL_ShowCursor(SDL_DISABLE);
     try {
         serve(window, w, h, check);

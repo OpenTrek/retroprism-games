@@ -11,6 +11,7 @@
 #include "material.hpp"
 #include "sabre-lights.hpp"
 #include "sabre-hull.hpp"
+#include "visual/icon.hpp"
 #include "visual/overlay.hpp"
 #include "devpanel.hpp"
 #include "visual/gl.hpp"
@@ -907,6 +908,7 @@ int main(){
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
     Uint32 flags=SDL_WINDOW_OPENGL|(getenv("DW_HIDDEN")?SDL_WINDOW_HIDDEN:SDL_WINDOW_BORDERLESS);
     auto win=SDL_CreateWindow("Dominion Wars | RetroPrism",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,flags);
+    retro::windowIcon(win);
     int rc=0;
     try{
         if(!win)throw std::runtime_error(SDL_GetError());

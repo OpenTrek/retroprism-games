@@ -158,6 +158,10 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
 }
 void bake(){
     fs::create_directories("materials");
+    // A run that was interrupted leaves a staging directory nobody owns.
+    for(const auto &entry:fs::directory_iterator("materials"))
+        if(entry.path().filename().string().find(".tmp-")!=std::string::npos)
+            fs::remove_all(entry.path());
     auto item=[](int group){
         for(auto entry:catalog::worlds)if(entry.group==group)return entry;
         for(auto entry:catalog::ships)if(entry.group==group)return entry;
@@ -172,9 +176,11 @@ void bake(){
         if(!fs::create_directory(temp))throw std::runtime_error("Cannot stage material");
         try{
             build(i,model.images.at(i-primary(i)),temp);
-            fs::rename(temp,dest);
+            // Another session may have finished this material meanwhile.
+            if(fs::exists(dest))fs::remove_all(temp);
+            else fs::rename(temp,dest);
         }catch(...){fs::remove_all(temp);throw;}
-        fprintf(stderr,"Baked %s material at %d x %d\n",names[i],N,N);
+        if(fs::exists(dest))fprintf(stderr,"Baked %s material at %d x %d\n",names[i],N,N);
     }
 }
 }

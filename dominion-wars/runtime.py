@@ -38,7 +38,7 @@ def status(context):
     # while: doing it at preparation keeps it out of the way of starting a game.
     baked = (install / 'materials').is_dir()
     update = {'available': False}
-    if installed and context.options.get('hd') and not baked:
+    if installed and not baked and (context.options.get('hd') or context.options.get('dev')):
         update = {'available': True, 'reason': 'hd-materials'}
     return {
         'installed': installed,
@@ -70,7 +70,7 @@ def prepare(context):
         if state['keeps_release']:
             context.stage('link', 0.0)
             disc.update(context.install, context.stage)
-        if context.options.get('hd'):
+        if context.options.get('hd') or context.options.get('dev'):
             _bake(context)
         return
     missing = _missing()
@@ -85,7 +85,7 @@ def prepare(context):
         context.fail(WRONG_DUMP, str(error))
     except subprocess.CalledProcessError as error:
         context.fail(FAILED, f'{error.cmd[0]} failed while preparing the game')
-    if context.options.get('hd'):
+    if context.options.get('hd') or context.options.get('dev'):
         try:
             _bake(context)
         except subprocess.CalledProcessError:
@@ -108,6 +108,9 @@ def play(context):
         flags.append('--hd-all')
     if context.options.get('legacy-fleet'):
         flags.append('--legacy')
+    # A development session answers F4 with the mission panel and keeps its own saves.
+    if context.options.get('dev'):
+        flags.append('--dev')
     return _session(context, 'launch.sh', flags)
 
 

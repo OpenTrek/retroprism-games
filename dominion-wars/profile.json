@@ -2,7 +2,13 @@
   "schema": 1,
   "id": "dominion-wars",
   "name": "Star Trek: Deep Space Nine - Dominion Wars",
+  "title": "Dominion Wars",
+  "series": "Star Trek · Deep Space Nine",
   "edition": "USA 1.01",
+  "art": {
+    "cover": "art/cover.webp",
+    "backdrop": "art/backdrop.webp"
+  },
   "install": "dominion-wars-usa",
   "experimental": false,
   "viewer": true,
@@ -29,6 +35,11 @@
       "id": "gl33",
       "default": false,
       "summary": "Render with OpenGL 3.3 instead of 4.6."
+    },
+    {
+      "id": "dev",
+      "default": false,
+      "summary": "Development session: the F4 mission panel opens any campaign mission, and saved games are kept apart."
     }
   ],
   "requires": {

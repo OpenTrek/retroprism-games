@@ -6,6 +6,7 @@
 #include "material.hpp"
 #include "sabre-lights.hpp"
 #include "sabre-hull.hpp"
+#include "visual/icon.hpp"
 #include "visual/post.hpp"
 #include "visual/mods.hpp"
 #include <cairo.h>
@@ -2100,6 +2101,7 @@ int main(int argc,char **argv){
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,24);
     auto win=SDL_CreateWindow("RetroPrism | Dominion Wars | Visor 3D",SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,W,H,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE|(test?SDL_WINDOW_HIDDEN:0));
+    retro::windowIcon(win);
     int status=0;
     try{
         if(!win)throw std::runtime_error(SDL_GetError());

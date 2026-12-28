@@ -2,21 +2,51 @@
   "schema": 1,
   "id": "star-trek-legacy",
   "name": "Star Trek: Legacy",
+  "title": "Legacy",
+  "series": "Star Trek",
   "edition": "USA 1.0",
+  "art": {
+    "cover": "art/cover.webp",
+    "backdrop": "art/backdrop.webp"
+  },
   "install": "star-trek-legacy-usa",
   "experimental": true,
   "viewer": false,
   "dump": {
-    "extensions": [".iso", ".zip"],
+    "extensions": [
+      ".iso",
+      ".zip"
+    ],
     "hint": "The retail USA 1.0 ISO of your own disc, or a ZIP holding it.",
     "bytes": 2380627968
   },
   "options": [
-    {"id": "1080p", "default": false, "summary": "Render at 1920 x 1080 instead of 1024 x 768."},
-    {"id": "silent", "default": false, "summary": "Start without the game audio engine."}
+    {
+      "id": "1080p",
+      "default": false,
+      "summary": "Render at 1920 x 1080 instead of 1024 x 768."
+    },
+    {
+      "id": "silent",
+      "default": false,
+      "summary": "Start without the game audio engine."
+    }
   ],
   "requires": {
-    "commands": ["python3", "cabextract", "msiinfo", "gcc", "cmake"],
-    "libraries": ["libc.so.6 (i386)", "SDL2", "OpenGL", "cairo", "libpng", "libcrypto"]
+    "commands": [
+      "python3",
+      "cabextract",
+      "msiinfo",
+      "gcc",
+      "cmake"
+    ],
+    "libraries": [
+      "libc.so.6 (i386)",
+      "SDL2",
+      "OpenGL",
+      "cairo",
+      "libpng",
+      "libcrypto"
+    ]
   }
 }
