@@ -89,6 +89,8 @@ private:
 // Armed by each mission frame. The first menu with a dialog afterwards fixes
 // the reference picture. A later menu holds the mission frame only if the
 // pixels around its dialogs still match, so other screens keep their own.
+// The Badlands clouds keep moving behind a paused menu. The combat HUD does
+// not, so its outlines are enough to recognize the same mission.
 class PauseHold {
 public:
     void mission(){armed=true;shown=false;reference.clear();}
@@ -106,15 +108,24 @@ public:
         }
         auto areas=covered;
         areas.insert(areas.end(),found.begin(),found.end());
-        size_t total=0,equal=0;
+        size_t total=0,equal=0,panel=0,detail=0,same=0;
         for(int y=0;y<600;++y)for(int x=0;x<800;++x){
             if(std::any_of(areas.begin(),areas.end(),[&](const Rect &r){
                 return x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h;
             }))continue;
+            const auto now=frame[y*800+x],before=reference[y*800+x];
             ++total;
-            equal+=frame[y*800+x]==reference[y*800+x];
+            equal+=now==before;
+            if(y<panelTop)continue;
+            ++panel;
+            if(!x||before==reference[y*800+x-1])continue;
+            ++detail;
+            same+=now==before;
         }
-        if(equal*50<total*49)return false;
+        const bool still=equal*50>=total*49;
+        // Flat areas can agree between unrelated screens and prove nothing.
+        const bool hud=detail*8>=panel&&detail>0&&same*20>=detail*19;
+        if(!still&&!hud)return false;
         current=found;
         return shown=true;
     }
@@ -128,6 +139,7 @@ public:
     }
 
 private:
+    static constexpr int panelTop=420; // radar, ship status and command wheel
     bool armed=false,shown=false;
     std::vector<uint16_t> reference;
     std::vector<Rect> covered,current;

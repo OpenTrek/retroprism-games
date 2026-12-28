@@ -15,7 +15,8 @@ namespace catalog {
 struct Item {int group,index;const char *label;};
 // BOLT ships use two local frames. The station shares the Y-up frame.
 constexpr bool forwardZ(int group){
-    return group==31||group==32||group==34||group==36||group==38||group==39||group==43||group==44||group==45||group==49||group==64;
+    return group==31||group==32||group==34||group==36||group==38||group==39||group==43||group==44||group==45||group==49||group==64||
+        group==30||group==46||group==47||(group>=50&&group<=74&&group!=52&&group!=55);
 }
 constexpr bool forwardNegativeY(int group){
     return group==40||group==41||group==48||group==52;
@@ -24,16 +25,27 @@ constexpr Item worlds[]={
     {106,3,"Badland Moon"},{102,3,"Tierra"},{103,3,"Luna"},{104,3,"Marte"},
     {105,3,"Bajor"},{134,3,"Cardassia"},{133,3,"AR-588"},{114,3,"Storm Planet"},
     {111,3,"Gas Planet A"},{112,3,"Gas Planet B"},{113,3,"Gas Planet C"},
-    {127,3,"Brown Planet"},{129,3,"Green Planet"},{130,3,"Purple Planet"}
+    {127,3,"Brown Planet"},{129,3,"Green Planet"},{130,3,"Purple Planet"},
+    {108,6,"Debris Planet"}
 };
 constexpr Item ships[]={
     {55,15,"Sabre"},{32,39,"Defiant"},{34,27,"Akira"},{31,27,"Achilles"},
     {36,30,"Galaxy"},{38,27,"Deep Space Nine"},{39,27,"Galor"},
     {41,15,"B’rel"},{43,12,"Vor’cha"},{52,15,"Negh’Var"},
     {44,15,"Jem’Hadar Warship"},{45,18,"Jem’Hadar Fighter"},{49,15,"Jem’Hadar Strike"},
-    {40,12,"Hideki"},{64,12,"Carguero"},{48,15,"Steamrunner"}
+    {40,12,"Hideki"},{64,12,"Carguero"},{48,15,"Steamrunner"},
+    {29,27,"Super Carrier"}, {46,27,"Hutet"}, {47,15,"Tonga"},
+    {50,12,"K’t’inga"}, {51,18,"K’Vort’cha"}, {53,15,"D’deridex"},
+    {54,15,"Norin"}, {56,12,"Raider"}, {57,18,"Marauder"},
+    {58,12,"Carguero cardas."}, {59,12,"Breen"}, {60,12,"Carguero klingon"},
+    {61,15,"Asalto bajorano"}, {62,18,"Oberth"}, {63,27,"Keldon"},
+    {74,21,"Super Cruiser"}, {28,12,"Platf. asteroide"}, {30,18,"Planta ketracel"},
+    {65,27,"Base estelar"}, {66,9,"Dique Flota"}, {67,9,"Dique klingon"},
+    {68,16,"Sensores cardas."}, {69,12,"Sensores Dom."}, {70,9,"Sensores"},
+    {71,10,"Platf. de armas"}, {72,9,"Platf. federada"}, {73,12,"Platf. klingon"}
 };
 struct Vertex {float x,y,z,nx,ny,nz,u,v;};
+inline float texel(float x){return std::isfinite(x)?x:0.f;}
 struct Image {int w,h;std::vector<uint32_t> pixels;};
 using Damage=std::array<unsigned,4>;
 struct Part {unsigned image;std::vector<Vertex> triangles;unsigned section=0;};
@@ -53,10 +65,14 @@ struct Bytes:std::vector<uint8_t>{
     size_t word(size_t a)const{return read<uint32_t>(a);}
     std::string name(size_t offset)const{
         std::string result;
+        bool extension=false;
         for(;offset<size()&&at(offset)&&result.size()<256;++offset){
             char c=at(offset);
-            if(c=='.')break;
-            if(c=='\\'||c=='/')result.clear();
+            // One source directory contains a dot, so only a dot in the last
+            // component starts the extension.
+            if(c=='.')extension=true;
+            else if(c=='\\'||c=='/'){result.clear();extension=false;}
+            else if(extension)continue;
             else if(c!=' '&&c!='\'')result+=char(std::tolower((unsigned char)c));
         }
         return result;
@@ -193,7 +209,9 @@ public:
                     size_t index=data.read<uint16_t>(4+data.word(draw+4)+2*i);
                     require(index<data.word(m+4));
                     auto v=data.read<Vertex>(base+32*index);
-                    require(std::isfinite(v.x+v.y+v.z+v.nx+v.ny+v.nz+v.u+v.v));
+                    require(std::isfinite(v.x+v.y+v.z+v.nx+v.ny+v.nz));
+                    // Two D'deridex corners have no texture coordinates.
+                    v.u=texel(v.u);v.v=texel(v.v);
                     part.triangles.push_back(v);
                 }
                 model.parts.push_back(std::move(part));

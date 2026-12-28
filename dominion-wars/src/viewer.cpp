@@ -429,6 +429,9 @@ struct Viewer {
     std::string message;
     int rowStride()const{return fleet?34:39;}
     int count()const{return fleet?std::size(ships):std::size(worlds);}
+    // The fleet is longer than the sidebar. Keep the selection in view.
+    int rows()const{return std::min(count(),fleet?16:14);}
+    int firstRow()const{return std::clamp(index-rows()/2,0,count()-rows());}
     Item item()const{return (fleet?ships:worlds)[index];}
     void reset(){
         yaw=fleet?-.50f:(index==0?2.7f:.32f);pitch=fleet?.65f:.21f;zoom=1;
@@ -450,6 +453,8 @@ struct Viewer {
         if(hdShip())replacement=legacy::Mesh::load(context,subject.model);
         if(damagePage)reloadDamage();
         materialPage=slot>=0&&library.pack[slot].load(slot);
+        if(hd::wreck(slot))for(int n=1;n<hd::sheets(slot);++n)
+            materialPage=library.pack[slot+n].load(slot+n)&&materialPage;
         if(hdShip()){
             for(int n=0;n<hd::sheets(slot);++n)
                 library.pack[slot+n].prepareLamps(slot+n,subject.model.images.at(n).pixels.data());
@@ -839,8 +844,8 @@ struct Viewer {
             t.upload();dirty=false;
             return;
         }
-        for(int i=0;i<count();++i){
-            int y=159+rowStride()*i;
+        for(int row=0;row<rows();++row){
+            const int i=firstRow()+row,y=159+rowStride()*row;
             if(i==index){t.box(16,y,262,rowStride(),0x193348);t.box(16,y,3,rowStride(),gold);}
             t.text(29,y+25,(i<9?"0":"")+std::to_string(i+1),13,i==index?gold:muted,true);
             auto entry=(fleet?ships:worlds)[i];
@@ -996,6 +1001,8 @@ struct Viewer {
             return std::array<float,3>{a*x-b*y,c*z+d*depth,d*z-c*depth};
         };
         auto *pack=!damagePage&&!originalOnly&&!atmosphere&&hasPack()&&library.pack[slot].mask?&library.pack[slot]:nullptr;
+        // A shattered planet is lit by its own normals, like a hull.
+        const bool solid=fleet||hd::wreck(slot);
         std::vector<Point> points;
         // Expand the cloud shell in all three dimensions. Scaling only the
         // screen axes leaves coplanar patches around the center of the disk.
@@ -1003,7 +1010,7 @@ struct Viewer {
         float radius=(fleet?335.f:276.f)*zoom*shell;
         for(auto &part:obj.model.parts)for(auto &v:part.triangles){
             auto p=turn((v.x-obj.x)*obj.scale,(v.y-obj.y)*obj.scale,(v.z-obj.z)*obj.scale);
-            auto n=fleet?turn(v.nx,v.ny,v.nz):p;
+            auto n=solid?turn(v.nx,v.ny,v.nz):p;
             float q=1.f/(1.f-p[2]*shell*.13f);
             float light=std::clamp(fleetSun.x*n[0]+fleetSun.y*n[1]+fleetSun.z*n[2],0.f,1.f);
             unsigned value=unsigned((fleet?.44f+.56f*light:.30f+.70f*light)*255);
@@ -1012,7 +1019,7 @@ struct Viewer {
             unsigned tint=0xff000000|value*0x10101u;
             if(warm)tint=0xff000000|(value<<16)|((value*215/255)<<8)|(value*100/255);
             points.push_back({cx+panX+p[0]*radius*q,cy+panY-p[1]*radius*q,
-                              .5f-p[2]*shell*.4f,q,tint,pack&&fleet?planet::Vec{n[0],n[1],n[2]}.unit().pack():0,v.u,v.v});
+                              .5f-p[2]*shell*.4f,q,tint,pack&&solid?planet::Vec{n[0],n[1],n[2]}.unit().pack():0,v.u,v.v});
         }
         if(showingDamage()){
             if(!replacement||wire)damageView.projected=points;
@@ -1027,7 +1034,7 @@ struct Viewer {
             }
         }
         Planet enhanced{};
-        if(!originalOnly&&!fleet&&!atmosphere&&(fx||pack||orbitSettings().mask))
+        if(!originalOnly&&!solid&&!atmosphere&&(fx||pack||orbitSettings().mask))
             enhanced=planet::prepare(points,0,points.size(),preset(),item().group,cx+panX,cy+panY,pack!=nullptr,orbitSettings());
         HullPose pose;
         bool refined=false;
@@ -1062,7 +1069,7 @@ struct Viewer {
         auto pass=[&](int x0,int x1,int filter,bool preview){
             glScissor(sx(x0),height-sy(bottom),sx(x1)-sx(x0),sy(bottom)-sy(top));
             auto bindSheet=[&](unsigned image){
-                if(!fleet||(!preview&&!compareHulls))return;
+                if(!solid||(!preview&&!compareHulls))return;
                 if(lit)canvas.shipLights(lighting.preview.levels(),seconds,item().group,library.pack[slot+image].lamps);
                 if(!pack)return;
                 auto &sheet=library.pack[slot+image];
@@ -1115,7 +1122,7 @@ struct Viewer {
         }
         bool highCloud=atmosphere&&clouds&&!obj.replaced&&hasPack()&&library.pack[slot].useClouds4K();
         if(highCloud)library.pack[slot].bindClouds(canvas);
-        if(pack&&!fleet)pack->bind(canvas,slot,true);
+        if(pack&&!solid)pack->bind(canvas,slot,true);
         if(damaged&&!useLegacy&&!damageView.impacts.scars.empty())
             damageView.bindImpacts(canvas,turn,cx+panX,cy+panY,radius,seconds);
         if(!atmosphere||clouds)pass(split?divider:left,W,mode,true);
@@ -1172,7 +1179,7 @@ struct Viewer {
         }else if(x<left){
             if(y>=102&&y<142)select(x>=148,0);
             int stride=rowStride();
-            if(y>=159&&y<159+stride*count())select(fleet,(y-159)/stride);
+            if(y>=159&&y<159+stride*rows())select(fleet,firstRow()+(y-159)/stride);
         }else if(originalOnly){
             if(profile()&&y>=801&&y<843&&x>=left+25&&x<left+378)apply(false);
             else if(profile()&&y>=801&&y<843&&x>=left+396&&x<left+791)apply(true);
@@ -1342,8 +1349,9 @@ void run(SDL_Window *win,const char *test,const char *scene){
     Canvas canvas(ctx,Canvas::Mode::Viewer);
     Viewer view(ctx,test!=nullptr);
     if(scene&&!strcmp(scene,"--check-legacy")){
-        int rendered=0;
+        int rendered=0,installed=0;
         for(unsigned i=0;i<std::size(ships);++i){
+            installed+=bool(std::ifstream(legacy::file(ships[i].group)));
             view.select(true,i);
             if(!view.replacement)continue;
             view.split=true;
@@ -1475,7 +1483,7 @@ void run(SDL_Window *win,const char *test,const char *scene){
             ++rendered;
         }
         fprintf(stderr,"Legacy: %d models rendered with GL %d\n",rendered,ctx.version);
-        require(rendered==int(std::size(catalog::ships)));
+        require(rendered&&rendered==installed);
         return;
     }
     if(scene){

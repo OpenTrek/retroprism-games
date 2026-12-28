@@ -24,6 +24,10 @@ float field(int x,int y,int period){
     float a=ramp(0,period,x%period),b=ramp(0,period,y%period);
     return (1-b)*((1-a)*noise(i,j)+a*noise(k,j))+b*((1-a)*noise(i,l)+a*noise(k,l));
 }
+// Two installations stand on an asteroid. Keep hull plating off the rock.
+bool stone(int slot,int x,int y){
+    return slot==KetracelAsteroid||(slot==AsteroidPlatform&&x<208&&y<222);
+}
 void png(const fs::path &dir,int index,const Buffer &pixels,int channels){
     png_image image{};
     image.version=PNG_IMAGE_VERSION;image.width=N;image.height=N;
@@ -100,7 +104,7 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                     light[3*i]=byte(fire*.40f);light[3*i+1]=byte(fire*.12f);
                     light[3*i+2]=byte(fire*.02f);
                 }
-            }else if(!ship(slot)){
+            }else if(!ship(slot)||stone(slot,x*img.w/N,y*img.h/N)){
                 // Airless rock, ice and dust reflect sunlight without emitting it.
                 float ice=ramp(.52f,.92f,std::min({r,g,b}));
                 float relief=slot==Mars?.30f:.43f;
@@ -108,6 +112,11 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                 h=.22f+relief*l+.054f*mid+.025f*fine+.009f*grain;
                 rough[i]=byte(.85f-.26f*ice+.075f*mid);
                 metal[i]=byte(.05f+.13f*ice+.045f*fine);
+                if(wreck(slot)){
+                    // Molten rock in the fractures and the exposed core.
+                    float fire=ramp(.30f,.85f,r-.6f*b)*ramp(.10f,.35f,r-b);
+                    light[3*i]=byte(fire);light[3*i+1]=byte(fire*g);light[3*i+2]=byte(fire*.3f*b);
+                }
             }else{
                 // Filtered hull seams and brushed panels inspired by ARM scene3d.
                 float blue=ramp(.13f,.50f,b-r),red=ramp(.19f,.52f,r-g);
@@ -125,7 +134,7 @@ void build(int slot,const catalog::Image &img,const fs::path &dir){
                 rough[i]=byte(.42f+.18f*panel+.13f*(1-paint)+.095f*grain);
                 metal[i]=byte(paint*(.54f+.27f*panel+.16f*(1-l)));
                 if(groups[slot]==40||groups[slot]==39){red=std::max(red,blue*.7f);blue=0;}
-                if(groups[slot]==44||groups[slot]==45||groups[slot]==49){
+                if(groups[slot]==44||groups[slot]==45||groups[slot]==49||groups[slot]==29||groups[slot]==74){
                     red+=.74f*blue;blue*=.89f;
                 }
                 light[3*i]=byte(.87f*red+window+.06f*blue);
