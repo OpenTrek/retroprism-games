@@ -7,8 +7,9 @@ repo=${RETROPRISM_ENGINE:-$(cd -- "$source/../../retroprism" && pwd)}
 unset RETROPRISM_ENGINE RETROPRISM_GAMES RETROPRISM_HOME
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-root="$tmp/RetroPrism test"
-mkdir -p "$root/games" "$root/runtime"
+# Both repositories side by side, as the README says to clone them.
+root="$tmp/my folder/retroprism"
+mkdir -p "$root/runtime"
 cp "$repo"/{launch,viewer}.sh "$root/"
 cp "$repo"/runtime/{dispatch.sh,registry.py} "$root/runtime/"
 cd "$tmp"
@@ -20,7 +21,7 @@ reject() {
     fi
 }
 
-game="$root/games/dominion-wars"
+game="$tmp/my folder/retroprism-games/dominion-wars"
 run="$root/.local/dominion-wars-usa"
 mkdir -p "$game" "$run/rs/bolts"
 cp "$source/"{launch,viewer,test-sabre,runtime}.sh "$source/profile.json" "$game/"
