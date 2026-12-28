@@ -447,7 +447,7 @@ Each key has the form `widthxheight-SHA256.png` with a lowercase x and the origi
 For frame pacing, follow the [full adapter rebuild instructions](#combat-damage). To update only the renderer in an existing installation, close the game and run these commands from the **repository root**.
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRETROPRISM_DOMINION=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DRETROPRISM_GAME_DIRS=games/dominion-wars
 cmake --build build --target renderer -j4
 install -m755 build/renderer .local/dominion-wars-usa/renderer
 ```

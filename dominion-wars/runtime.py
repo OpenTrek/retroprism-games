@@ -57,6 +57,15 @@ def status(context):
     }
 
 
+def _legacy(context):
+    """Where the replacement hulls come from: the game that option requires."""
+    if not context.options.get('legacy-fleet') or os.environ.get('LEGACY_GAME'):
+        return {}
+    needed = next(option['requires'] for option in PROFILE['options'] if option['id'] == 'legacy-fleet')
+    install = context.dependency(needed)
+    return {'LEGACY_GAME': str(install / 'retail/game')} if install else {}
+
+
 def _bake(context):
     """Build the HD packs now, rather than in front of someone waiting to play."""
     context.stage('bake', 0.0)
@@ -64,7 +73,8 @@ def _bake(context):
     if context.options.get('legacy-fleet'):
         argv.append('--legacy')
     argv.append('--bake-materials')
-    environment = {**os.environ, 'RETROPRISM_HOME': str(context.home), 'DW_HD_ALL': '1', 'DW_HUD_HD': '1'}
+    environment = {**os.environ, 'RETROPRISM_HOME': str(context.home), 'DW_HD_ALL': '1', 'DW_HUD_HD': '1',
+                   **_legacy(context)}
     with subprocess.Popen(argv, cwd=HERE, env=environment, stdout=sys.stderr, stderr=subprocess.PIPE, text=True) as work:
         for line in work.stderr:
             sys.stderr.write(line)
@@ -116,7 +126,7 @@ def _session(context, script, flags):
         disc.update(context.install)
     # Missing HD packs fall back to the original textures. Whoever pressed Play
     # should not wait minutes for them behind a window that shows nothing.
-    environment = {'RETROPRISM_HOME': str(context.home), 'DW_NO_BAKE': '1'}
+    environment = {'RETROPRISM_HOME': str(context.home), 'DW_NO_BAKE': '1', **_legacy(context)}
     if context.options.get('gl33'):
         environment['DW_GL33'] = '1'
     return {'argv': ['/bin/bash', str(HERE / script), *flags], 'environment': environment, 'directory': HERE}

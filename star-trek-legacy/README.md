@@ -64,4 +64,4 @@ The i386 host supplies a limited Win32 runtime for this release. It routes threa
 
 A 64-bit SDL2 process receives Direct3D 9 geometry, shader bytecode, constants, textures and render state through a local socket. It uses MojoShader for the original 3D shaders and a separate OpenGL shader for menu and HUD geometry. The renderer requests a compatibility context from `RetroPrism::visual`. The other profiles keep their core contexts.
 
-Build the renderer separately with `-DRETROPRISM_LEGACY=ON` and target `legacy-renderer`. CMake also searches `.local/star-trek-legacy-usa/tools/usr` for MojoShader. Run disc-free tests with `python3 -B games/star-trek-legacy/test_profile.py` or build with `-DRETROPRISM_TESTS=ON` and run CTest.
+Build the renderer separately with `-DRETROPRISM_GAME_DIRS=games/star-trek-legacy` and target `legacy-renderer`. CMake also searches `star-trek-legacy-usa/tools/usr` in `RETROPRISM_HOME`, or in `.local/`, for MojoShader. Run disc-free tests with `python3 -B games/star-trek-legacy/test_profile.py` or build with `-DRETROPRISM_TESTS=ON` and run CTest.

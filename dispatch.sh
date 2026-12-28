@@ -1,7 +1,9 @@
 #!/bin/bash
 # Shared entry point for the repository shortcuts. Keep the caller's working directory.
 set -eu
-games=$(cd -- "$(dirname "$0")" && pwd)
+# A module can live anywhere, so its scripts are told where the engine is.
+RETROPRISM_ENGINE=$(cd -- "$(dirname "$0")/.." && pwd)
+export RETROPRISM_ENGINE
 tool=${1:-}
 case "$tool" in
     launch|viewer) shift ;;
@@ -10,13 +12,15 @@ esac
 
 profiles=()
 defaults=()
-for launcher in "$games"/*/launch.sh; do
-    [[ -f "$launcher" && -x "$launcher" ]] || continue
-    dir=${launcher%/*}
-    profiles+=("${dir##*/}")
+declare -A folders=()
+found=$(python3 -B "$RETROPRISM_ENGINE/runtime/registry.py")
+while IFS=$'\t' read -r id experimental dir; do
+    [[ -n "$id" && -f "$dir/launch.sh" && -x "$dir/launch.sh" ]] || continue
+    profiles+=("$id")
+    folders[$id]=$dir
     # Preview profiles remain opt-in when a stable profile is installed.
-    if [[ ! -f "$dir/EXPERIMENTAL" ]]; then defaults+=("${dir##*/}"); fi
-done
+    if [[ $experimental == 0 ]]; then defaults+=("$id"); fi
+done <<<"$found"
 
 list_profiles() {
     for id in "${profiles[@]}"; do
@@ -54,7 +58,7 @@ if [[ ${1:-} == -- ]]; then shift; fi
 entry=
 for id in "${profiles[@]}"; do
     if [[ "$id" == "$game" ]]; then
-        entry="$games/$id/$tool.sh"
+        entry="${folders[$id]}/$tool.sh"
         break
     fi
 done

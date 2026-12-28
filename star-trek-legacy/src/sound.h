@@ -1,4 +1,4 @@
-// Use the same PCM mixer and SDL output process as Dominion Wars.
+// Use the engine's shared PCM mixer and SDL output process.
 #include <math.h>
 static int silent;
 typedef unsigned char B;
@@ -12,7 +12,7 @@ static int clampi(int v, int lo, int hi) {
 #define V(x) WORD(x)
 #define P(x) PTR(x)
 #define A(x) ((U *)(x))
-#include "../../dominion-wars/src/audio.h"
+#include "audio.h"
 #undef A
 #undef P
 #undef V

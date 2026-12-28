@@ -24,7 +24,7 @@ if [[ -n $prebuilt ]]; then
 elif [[ ! -x "$run/dominion" ]]; then
     prepare_game "${1:-${DW_BIN:-}}"
 else
-    for source_file in "$game"/src/{main.c,*.h,gfx.inc,arity,link.py,build.sh}; do
+    for source_file in "$game"/src/{main.c,*.h,gfx.inc,arity,link.py,build.sh} "$root/src/host/audio.h"; do
         if [[ "$source_file" -nt "$run/dominion" ]]; then
             prepare_game "${1:-${DW_BIN:-}}" --update-runtime
             break

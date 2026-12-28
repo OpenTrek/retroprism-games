@@ -14,7 +14,7 @@ import zlib
 import zipfile
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+ROOT = Path(os.environ.get('RETROPRISM_ENGINE') or HERE.parents[1])
 HOME = Path(os.environ.get('RETROPRISM_HOME', ROOT / '.local')) / 'star-trek-legacy-usa'
 DISC = ROOT.parent / 'Star Trek Legacy'
 SIZE = 2380627968
