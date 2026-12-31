@@ -5,7 +5,7 @@
 #define PRESENT_PACED 0x40000000u
 #define PLASMA_FEEDBACK 0x80000000u
 // Never send pointers over the socket. Field layouts must match on i386 and x86-64.
-enum { UPLOAD=1, CLEAR, DRAW, SWAP, MENU, SHIP_POSE, IMPACT, WORLD_CAMERA };
+enum { UPLOAD=1, CLEAR, DRAW, SWAP, MENU, SHIP_POSE, IMPACT, WORLD_CAMERA, VIDEO_OPEN, VIDEO_CLOSE };
 typedef struct { float rows[3][4]; } ShipPose;
 typedef struct { float view[4][4],projection[4][4]; } WorldCamera;
 typedef struct { float local[3],loss; } ImpactEvent;

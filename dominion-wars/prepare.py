@@ -18,6 +18,18 @@ FILES = {
     'play/rs/bolts/ds9blt.blt': (104009, 45037052),
     'play/rs/bolts/ds9dat.blt': (126000, 10654792),
     'play/rs/bolts/ds9media.blt': (131203, 264140392),
+    'play/rs/video/domend.bik': (31, 4822236),
+    'play/rs/video/domintro.bik': (2386, 32793452),
+    'play/rs/video/fedend.bik': (18399, 5653644),
+    'play/rs/video/fedintro.bik': (21160, 22046256),
+    'play/rs/video/gizmologo.bik': (31925, 4455744),
+    'play/rs/video/introds9.bik': (34101, 50378652),
+    'play/rs/video/panlogo.bik': (58700, 4327080),
+    'play/rs/video/paramount.bik': (60813, 4327080),
+    'play/rs/video/sslogo1.bik': (62926, 3885492),
+    'play/rs/video/tut1.bik': (64824, 22307024),
+    'play/rs/video/tut2.bik': (75717, 26461880),
+    'play/rs/video/tut3.bik': (88638, 31479408),
 }
 # The release executable is kept so the adapter can be rebuilt without the disc.
 EXECUTABLE = 'release/ds9dw.exe'
@@ -89,7 +101,7 @@ def prepare(image, destination, update_runtime=False, report=None):
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         work = Path(temp)
         wanted = {name: place for name, place in FILES.items()
-                  if not (update_runtime and name.startswith('play/'))}
+                  if not (update_runtime and name.startswith('play/') and (destination / name[5:]).is_file())}
         total = sum(size for _, size in wanted.values())
         done = 0
         report('extract', 0.0)
@@ -101,11 +113,16 @@ def prepare(image, destination, update_runtime=False, report=None):
         if update_runtime:
             # Stage the adapter on the same filesystem and leave all profile
             # data (including saves) in place even if extraction or linking fails.
-            (work/"play").mkdir()
+            (work/"play").mkdir(exist_ok=True)
             subprocess.run(extract, cwd=work, check=True)
             report('link', 0.0)
             assemble(work, runtime_only=True)
             keep(work, destination)
+            for item in wanted:
+                if item.startswith('play/'):
+                    target = destination / item[5:]
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    (work / item).replace(target)
             (work/"play/dominion").replace(destination/"dominion")
             stamp(destination)
         else:

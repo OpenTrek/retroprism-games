@@ -1,7 +1,24 @@
     case 105:
-        if((d&0x400)&&s==target){int rect[]={0,0,s->w,s->h};clearArea(a?P(a):rect,1,0,1);}
-        else if(b){Surf *src=P(b);int *dr=P(a),*sr=P(c);
-            bitcopy(s,dr?dr[0]:0,dr?dr[1]:0,sr?sr[2]-sr[0]:src->w,sr?sr[3]-sr[1]:src->h,src,sr?sr[0]:0,sr?sr[1]:0);}
+        if(d&0x400){
+            if(s==front||(front&&s==front->back))clearVideoState();
+            if(s==target&&gpuScene()){int rect[]={0,0,s->w,s->h};clearArea(a?P(a):rect,1,0,1);}
+            else if(s&&s->pixels){
+                int *dr=P(a);
+                int x0=dr?clampi(dr[0],0,(int)s->w):0,y0=dr?clampi(dr[1],0,(int)s->h):0;
+                int x1=dr?clampi(dr[2],0,(int)s->w):(int)s->w,y1=dr?clampi(dr[3],0,(int)s->h):(int)s->h;
+                W fill=r[6]?(W)A(r[6])[20]:0;
+                for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)s->pixels[y*s->w+x]=fill;
+                s->sent=0;
+                if(s==front)present(s);
+            }
+        }else if(b){
+            Surf *src=P(b);int *dr=P(a),*sr=P(c);
+            bitcopy(s,dr?dr[0]:0,dr?dr[1]:0,sr?sr[2]-sr[0]:src->w,sr?sr[3]-sr[1]:src->h,src,sr?sr[0]:0,sr?sr[1]:0);
+            if(s==front){
+                if(src==s->back&&gpuScene())memset(src->pixels,0,src->w*src->h*2);
+                present(s);
+            }
+        }
         break;
     case 117:V(a)=self;break;
     case 129:s->sent=0;s->keyed=b!=0;if(b)s->key=V(b);break;

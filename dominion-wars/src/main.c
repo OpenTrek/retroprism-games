@@ -182,7 +182,10 @@ static U dispatch(U id,U *r) {
     ST(CoCreateInstance):return 0x80040154;
     ST(WSOCK32_115):return 10091;
     ST(DSOUND_1):return soundDevice(b);
+    ST(_BinkSetSoundSystem):ST(_BinkOpenDirectSound):return 1;
+    ST(_BinkDDSurfaceType):return 10;
     ST(_BinkOpen):return openTrack(P(a),b);
+    ST(_BinkCopyToBuffer):return copyVideoFrame(P(a),P(b),(int)c,d,e,f,r[7]);
     ST(_BinkPause):ST(_BinkGoto):ST(_BinkWait):ST(_BinkNextFrame):
     ST(_BinkDoFrame):ST(_BinkSetVolume):ST(_BinkClose):return trackControl(id,P(a),b);
     ST(FindWindowA):ST(IsIconic):return 0;

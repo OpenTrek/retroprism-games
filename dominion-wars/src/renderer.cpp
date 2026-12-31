@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "bink-video.hpp"
 #include "frame-pacer.hpp"
 #include "shields.hpp"
 #include "sprites.hpp"
@@ -317,6 +318,7 @@ static void run(SDL_Window *win){
     unsigned frame=0;
     Uint64 start=0;
     dw::FramePacer pacer;
+    dw::VideoPlayer video;
     auto capture=getenv("DW_CAPTURE");
     bool firstCapture=getenv("DW_CAPTURE_FIRST")!=nullptr;
     static const Point quad[]={{0,0,0,1,~0u,0,0,0},{800,0,0,1,~0u,0,1,0},{800,600,0,1,~0u,0,1,1},
@@ -326,6 +328,13 @@ static void run(SDL_Window *win){
             WorldCamera source;
             readData(&source,sizeof source);
             camera.set(source);
+        }else if(p.op==VIDEO_OPEN){
+            if(!p.count||p.count>1024||p.w<=0||p.h<=0||p.w>4096||p.h>4096)throw std::runtime_error("video");
+            std::string path(p.count,'\0');
+            readData(path.data(),p.count);
+            video.open(p.id,path,p.w,p.h,p.x,p.y,p.depth);
+        }else if(p.op==VIDEO_CLOSE){
+            video.close(p.id);
         }else if(p.op==SHIP_POSE){
             ShipPose pose;
             readData(&pose,sizeof pose);
@@ -492,6 +501,7 @@ static void run(SDL_Window *win){
         }else if(p.op==SWAP){
 
             overlay.begin();
+            bool videoFrame=!p.flags&&p.count!=0;
             unsigned calls=p.flags?2:1,triangles=calls*2;
             glDisable(GL_SCISSOR_TEST);
             glDepthMask(GL_TRUE);
@@ -507,7 +517,14 @@ static void run(SDL_Window *win){
                         ++calls;triangles+=2;
                     }
                 };
-                if(hold.active()){
+                if(videoFrame){
+                    bool cas=(overlay.post()&retro::gl::CAS)!=0;
+                    if(video.draw(ctx,p.count,p.depth,p.w,p.h,W,H,hdUI,cas)&&hdUI&&cas)
+                        overlay.appliedPost(retro::gl::CAS);
+                    battle.ships.clear();
+                    inBadlands=false;
+                    frame=0;
+                }else if(hold.active()){
                     // Framebuffer copies start at the bottom row.
                     static const Point screen[]={{0,0,0,1,~0u,0,0,1},{800,0,0,1,~0u,0,1,1},{800,600,0,1,~0u,0,1,0},
                                                  {0,0,0,1,~0u,0,0,1},{800,600,0,1,~0u,0,1,0},{0,600,0,1,~0u,0,0,0}};
@@ -877,7 +894,7 @@ static void run(SDL_Window *win){
                 canvas.draw(0,6,textures.at(1),layerFlags);
             }
 
-            if(hdUI){
+            if(hdUI&&!videoFrame){
                 auto textTriangles=fonts.draw(canvas);
                 calls+=textTriangles!=0;
                 triangles+=textTriangles;

@@ -42,19 +42,32 @@ static int initGPU(void){
 static int gpuScene(void){return gpu && V(0x4c99f8)==3;}
 static void sendPacket(Packet p){fwrite(&p,sizeof(p),1,gpu);}
 static int plasmaActive;
+static uint32_t videoSerial,videoOpenCount;
+static int videoActive,videoClosing,videoX,videoY;
+static float videoTimeSec;
+static float (*videoClockFn)(void);
+static void clearVideoState(void){
+    videoActive=0;
+    videoClosing=0;
+}
 static int swapGPU(W *src){
     int battle=gpuScene();
+    int video=!battle&&videoActive&&videoSerial;
+    float videoNow=video?(videoClockFn?videoClockFn():videoTimeSec):0.f;
     // QUANTUM writes glyphs directly to the RGB565 surface.
     if(battle){
         sendPacket((Packet){.op=UPLOAD,.id=1,.w=800,.h=600,.count=0});
         fwrite(src,2,800*600,gpu);
         memset(src,0,800*600*2);
-    }else{
+    }else if(!video){
         sendPacket((Packet){.op=MENU,.w=800,.h=600});
         fwrite(src,2,800*600,gpu);
     }
     sendPacket((Packet){.op=SWAP,.id=PRESENT_PACED|(battle?PLASMA_FEEDBACK:0),.flags=battle,
-                        .x=devMode?(int32_t)V(0x5ed514):0,.y=devMode?(int32_t)V(0x5ed518):0});
+                        .count=video?videoSerial:0,
+                        .x=devMode?(int32_t)V(0x5ed514):0,.y=devMode?(int32_t)V(0x5ed518):0,
+                        .w=video?videoX:0,.h=video?videoY:0,.depth=videoNow});
+    if(video&&(videoClosing||!videoOpenCount))clearVideoState();
     nextEvent=0;
     if(fflush(gpu)||!receive(&eventCount,4))exit(3);
     plasmaActive=(eventCount&PLASMA_FEEDBACK)!=0;

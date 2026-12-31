@@ -8,9 +8,9 @@ This profile supports **Star Trek: Deep Space Nine – Dominion Wars, USA 1.01**
 - Bash, Python 3, unshield, CMake 3.22+, GCC with i386 support, a C++17 compiler, binutils, glibc and X11 headers.
 - 32-bit libraries for libc, libm, libgcc and libX11.
 - pkg-config and 64-bit development packages for SDL2, OpenGL, Cairo, libpng and OpenSSL. The material manifest reader uses Boost.PropertyTree headers (libboost-dev).
-- FFmpeg for Bink audio.
+- FFmpeg for Bink audio and video.
 
-The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. General model import, video playback and networking are still pending. The full campaign has yet to be verified.
+The profile was tested on Linux Mint 22.3 with a GeForce GTX 1070. It runs the original x86 simulation independently of Wine, Proton and ARM Engine. The emergency CPU renderer lacks graphics modifications and overlays. General model import and networking are still pending. The full campaign has yet to be verified.
 
 ## Experimental Legacy fleet
 
@@ -431,6 +431,8 @@ CPU and RAM figures cover the system. GPU load and VRAM cover the whole device. 
 | `DW_STATS=fps ./launch.sh` | Show only the FPS counter at launch. |
 | `./launch.sh --lang es` | Show the F1–F4 panels in Spanish. Use `en` for English. |
 | `DW_VOLUME=0 ./launch.sh` | Mute audio. |
+| `DW_VIDEO=0 ./launch.sh` | Skip Bink movies and go straight to the menus. |
+| `DW_VIDEO_HD=/path/to/videos` | Load optional HD movie remasters (`<name>.mp4`, `.mkv` or `.webm`; defaults to `.local/dominion-wars-usa/video-hd/`). |
 
 Without `--lang`, the panels follow `RETROPRISM_LANG` and then the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`). Any other language uses English. Saved settings and log lines stay the same in every language.
 
