@@ -1,4 +1,5 @@
 #pragma once
+#include "captains.hpp"
 #include "motion.hpp"
 #include <filesystem>
 #include <unordered_map>
@@ -67,7 +68,7 @@ public:
     Artwork(const Artwork&)=delete;
     Artwork &operator=(const Artwork&)=delete;
     ~Artwork();
-    // remasters holds optional private ship, device and crew art.
+    // remasters holds optional private captain, ship, device and crew art.
     void prepare(const catalog::Archive &archive,const std::filesystem::path &remasters={});
     bool upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &w,int &h,unsigned original=0);
     void invalidate(unsigned original);
@@ -82,6 +83,7 @@ catalog::Image enlargeIcon(const catalog::Image &image,bool lettering=false);
 catalog::Image thumbnail(const catalog::Image &shape,const catalog::Image &art);
 catalog::Image fitted(const catalog::Image &shape,const catalog::Image &original,
                       const catalog::Image &art);
+catalog::Image framed(const catalog::Image &photo,const captains::Crop &part,int w,int h,int k);
 // folder/name.png as premultiplied BGRA, only if it is a multiple of original.
 catalog::Image remaster(const std::filesystem::path &folder,const std::string &name,
                         const catalog::Image &original);

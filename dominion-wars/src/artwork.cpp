@@ -4,6 +4,7 @@
 #include "type.hpp"
 #include "chart.hpp"
 #include "plates.hpp"
+#include "captains.hpp"
 #include "portrait.hpp"
 #include "visual/mods.hpp"
 #include "visual/gl.hpp"
@@ -428,6 +429,16 @@ Image fitted(const Image &shape,const Image &original,const Image &art){
     cairo_surface_flush(surface.s);
     return out;
 }
+// The part of a captain photograph shown by a small picture of w by h pixels,
+// drawn k times larger. Coordinates refer to the original 100x115 photograph.
+Image framed(const Image &photo,const captains::Crop &part,int w,int h,int k){
+    Image out{w*k,h*k,std::vector<uint32_t>(w*h*k*k)};
+    Surface surface(out);
+    const double sx=w*k/double(part[2]),sy=h*k/double(part[3]);
+    paint(surface.cr,photo,-part[0]*sx,-part[1]*sy,100*sx,115*sy,false,true);
+    cairo_surface_flush(surface.s);
+    return out;
+}
 // Private HD art for one small bitmap. A missing or mismatched file leaves
 // the original in place.
 Image remaster(const std::filesystem::path &folder,const std::string &name,const Image &im){
@@ -748,15 +759,21 @@ void Artwork::prepare(const Archive &a,const std::filesystem::path &remasters){
     };
     for(int i=1;i<=60;++i){
         auto small=bitmap(a,11,i,11,0);
-        auto &large=images[i]=bitmap(a,11,i+60,11,0);
-        photographs.insert(i);
-        slot(small,i,273,82);
-        slot(large,i,627,191);
+        auto large=bitmap(a,11,i+60,11,0);
+        // The thumbnail is a closer crop, so clear it below the new one.
+        const int mini=330+i;
+        slot(small,mini,273,82,0,true);
+        slot(large,i,627,191,0,true);
         for(int k=0;k<6;++k){
-            slot(small,i,358+76*k,79,3);
-            slot(small,i,65+126*k,489);
-            slot(small,i,267+92*k,402);
+            slot(small,mini,358+76*k,79,3,true);
+            slot(small,mini,65+126*k,489,0,true);
+            slot(small,mini,267+92*k,402,0,true);
         }
+        char name[16];
+        std::snprintf(name,sizeof name,"captain-%02d",i);
+        auto art=remaster(remasters,name,large);
+        if(art.pixels.empty())photographs.insert(i);
+        images[i]=std::move(art.pixels.empty()?large:art);
     }
     for(int i=2;i<a.count(9);++i){
         if(a.type(9,i)!=19||a.type(10,i-1)!=19)continue;
@@ -1051,6 +1068,9 @@ void Artwork::prepare(const Archive &a,const std::filesystem::path &remasters){
 }
 
 const Image &Artwork::photograph(int id){
+    // Thumbnails are framed from the photograph when first shown.
+    if(id>330&&id<=330+captains::count&&!images.count(id))
+        images[id]=framed(photograph(id-330),captains::thumbnails[id-331],35,40,4);
     auto &im=images.at(id);
     if(photographs.erase(id))im=portrait::enlarge(im);
     return im;
@@ -1078,7 +1098,7 @@ bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &
     for(auto c:pixels)base.pixels.push_back(rgba(c));
     // Identify the backing strip before replacing the lettering.
     auto face=images.find(s.index);
-    bool portrait=s.group==161&&face!=images.end();
+    bool portrait=s.group==161&&s.index>0&&s.index<=captains::count&&face!=images.end();
     bool lettered=s.group==188||s.group==189||s.group==205||s.group==206;
     auto cached=prepared.extract(key);
     auto out=cached?std::move(cached.mapped().standard):
@@ -1091,7 +1111,8 @@ bool Artwork::upgrade(const std::string &key,std::vector<uint32_t> &pixels,int &
     if(portrait||navigation){
         Surface surface(out);
         cairo_scale(surface.cr,scale,scale);
-        if(portrait)paint(surface.cr,photograph(s.index),0,0,s.w,s.h,true,true);
+        if(portrait)paint(surface.cr,framed(photograph(s.index),captains::combat[s.index-1],s.w,s.h,scale),
+                          0,0,s.w,s.h,false,true);
         else symbol(surface.cr,s.group,s.index);
         cairo_surface_flush(surface.s);
         if(cairo_status(surface.cr)!=CAIRO_STATUS_SUCCESS)return false;
@@ -1324,7 +1345,6 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
         }
         cairo_save(cr);
         const auto &im=photograph(p.image);
-        const bool captain=p.image>0&&p.image<=60;
         if(p.chartLabel()||p.image==chart::plate){
             cairo_identity_matrix(cr);
             paint(cr,im,p.x*9/5-l,p.y*9/5-t,im.w,im.h);
@@ -1335,7 +1355,7 @@ void Artwork::menu(std::vector<uint16_t> &frame,int w,int h){
                 cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
             }
             cairo_clip(cr);
-            paint(cr,im,p.x,p.y,p.w,p.h,false,p.replaced||captain);
+            paint(cr,im,p.x,p.y,p.w,p.h,false,p.replaced);
         }
         cairo_restore(cr);
     }

@@ -374,9 +374,20 @@ int main(){
     check(placed.w==32&&placed.h==32&&placed.pixels[12*32+20]>>24==255&&
           !placed.pixels[0]&&!placed.pixels[4*32+4]&&!placed.pixels[24*32+8],
           "ship placed in the thumbnail box");
-    // Captain photographs only gain interpolated pixels: flat areas and the
-    // empty backdrop stay exact, no value leaves the source range and palette
-    // speckles fade while a real outline keeps its position and contrast.
+    // A captain thumbnail shows a close crop of the photograph. The whole
+    // picture squeezed into it would leave the old, larger head around it.
+    catalog::Image sitter{200,230,std::vector<uint32_t>(200*230,0xff202020u)};
+    for(int y=60;y<120;++y)for(int x=60;x<140;++x)sitter.pixels[y*200+x]=0xffe0e0e0u;
+    const auto close=hud::framed(sitter,{20,20,70,80},35,40,2);
+    auto lit=[&](int x,int y){return (close.pixels[(y*2+1)*70+x*2+1]&255)>0x80;};
+    check(close.w==70&&close.h==80&&!lit(3,10)&&lit(7,7)&&lit(23,18)&&!lit(27,10)&&!lit(15,22),
+          "captain framed like the thumbnail");
+    for(auto list:{hud::captains::thumbnails,hud::captains::combat})for(int i=0;i<60;++i)
+        check(list[i][0]>-1&&list[i][1]>-1&&list[i][0]+list[i][2]<101&&
+              list[i][1]+list[i][3]<116,"captain crop inside the photograph");
+    // Captain photographs keep their flat tones, apart from a faint film grain,
+    // and their empty backdrop. Palette speckles fade while a real outline
+    // keeps its position and contrast.
     catalog::Image photo{24,24,std::vector<uint32_t>(24*24)};
     for(int y=0;y<24;++y)for(int x=6;x<24;++x)
         photo.pixels[y*24+x]=x<15?0xff406080u:0xffa0b0c0u;
@@ -384,12 +395,22 @@ int main(){
     const auto portrait=hud::portrait::enlarge(photo);
     auto shown=[&](int x,int y){return portrait.pixels[(y*3+1)*portrait.w+x*3+1];};
     check(portrait.w==72&&portrait.h==72,"portrait size");
-    check(!shown(1,12)&&shown(9,4)==0xff406080u&&shown(20,4)==0xffa0b0c0u,"flat portrait areas");
+    auto flat=[&](int x,int y,unsigned tone){
+        // Average a few source pixels, or the grain hides a shifted tone.
+        for(int k=0;k<24;k+=8){
+            float mean=0;
+            for(int v=0;v<9;++v)for(int u=0;u<9;++u)
+                mean+=((portrait.pixels[(y*3+v)*portrait.w+x*3+u]>>k)&255)/81.f;
+            if(std::abs(mean-float((tone>>k)&255))>2)return false;
+        }
+        return true;
+    };
+    check(!shown(1,12)&&flat(9,3,0x406080u)&&flat(19,3,0xa0b0c0u),"flat portrait areas");
     check((shown(10,12)&255)<0x82,"palette speckle softened");
     check((shown(14,4)&255)<0x88&&(shown(15,4)&255)>0xb8,"portrait outline kept");
     for(auto c:portrait.pixels){
         const unsigned alpha=c>>24;
-        check((c&255)<=0xc0&&((c>>8)&255)<=0xb0&&((c>>16)&255)<=0xa0&&(c&255)<=alpha,
+        check((c&255)<=0xd0&&((c>>8)&255)<=0xc0&&((c>>16)&255)<=0xb0&&(c&255)<=alpha,
               "portrait stays in range");
     }
     // The development panel only takes input while open, apart from F4.

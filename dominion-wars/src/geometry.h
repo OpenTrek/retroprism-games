@@ -67,7 +67,10 @@ static U shade(float *v){
     float inv=1.f/sqrtf(1e-18f+n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
     for(int j=0;j<16;j++)if(lights[j]){
         float *l=(float*)lights[j]->desc;
-        float dot=-(n[0]*l[9]+n[1]*l[10]+n[2]*l[11])*inv;
+        // Missions store unnormalized directions. Direct3D normalizes them, so
+        // using them as they come leaves every hull almost black.
+        float length=sqrtf(1e-18f+l[9]*l[9]+l[10]*l[10]+l[11]*l[11]);
+        float dot=-(n[0]*l[9]+n[1]*l[10]+n[2]*l[11])*inv/length;
         if(lights[j]->desc[1]==4)dot=1;
         if(dot>0)for(int k=0;k<3;k++)rgb[k]+=dot*l[k+2]*(m?m[k+1]:1);
     }
